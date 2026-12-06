@@ -1,7 +1,7 @@
 # Greetings in WI Hero — design
 
 This describes how greetings work in Hero mode. It replaces the retired
-greeting behavior in [BUILD_SPEC.md](BUILD_SPEC.md#15-greetings-d23): greetings
+greeting behavior in [BUILD_SPEC.md](../spec/BUILD_SPEC.md#15-greetings-d23): greetings
 are active (`GREETINGS = true` in `src/engine/model.js`), and the engine and
 editor use the selection and runtime rules below.
 

@@ -1,4 +1,4 @@
-// The library's memory half (M2, docs/optimization-pass/PLAN.md §5): summaries that Home draws without loading a
+// The library's memory half (M2, docs/archive/optimization-pass/PLAN.md §5): summaries that Home draws without loading a
 // book, LRU eviction of clean copies, and the pins that keep open, dirty, saving, failed, history and reserved books
 // loaded. No DOM and no SillyTavern.
 import { test } from 'node:test';

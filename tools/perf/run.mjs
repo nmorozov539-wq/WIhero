@@ -1,4 +1,4 @@
-// Runs the in-repo benchmark harness (docs/optimization-pass/PLAN.md, B0).
+// Runs the in-repo benchmark harness (docs/archive/optimization-pass/PLAN.md, B0).
 //
 //   node tools/perf/run.mjs                 all benches at the plan's scales
 //   node tools/perf/run.mjs --smoke         tiny sizes, a determinism check, under three seconds

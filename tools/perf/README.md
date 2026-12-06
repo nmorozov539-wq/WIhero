@@ -1,6 +1,6 @@
 # tools/perf — the in-repo benchmark harness
 
-The engine-scale benches from `docs/optimization-pass/PLAN.md` (Phase 0, B0). They run in plain Node against the
+The engine-scale benches from `docs/archive/optimization-pass/PLAN.md` (Phase 0, B0). They run in plain Node against the
 source, with synthetic fixtures only: no SillyTavern, no real library, no network, no browser.
 
 ```sh

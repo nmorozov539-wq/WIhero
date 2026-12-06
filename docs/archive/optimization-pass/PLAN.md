@@ -438,7 +438,7 @@ The tap target (<100 ms) and pan target (zero long tasks) are not fully met at 6
 
 **Fixtures.** Native: deterministic seeded books at 150/1,000/3,000/5,000 entries, plus 40/100-book libraries, long chats and placed-canvas shapes. Browser: 41 books (40 × 150 entries, and `Perf Big` with 1,000 entries), 4 shared-vocabulary keys per entry, 500 placed cards, a 100 KB entry, a 240-turn chat. Every artifact is synthetic and lives only in the harness page's memory and `localStorage`.
 
-Artifacts: `docs/optimization-pass/baseline/native.json` (52 measurements), `browser-native.json` and `browser-6x.json` (17 steps each). Runners: `npm run perf` (`tools/perf/`), `node e2e/perf-harness.mjs`.
+Artifacts: `docs/archive/optimization-pass/baseline/native.json` (52 measurements), `browser-native.json` and `browser-6x.json` (17 steps each). Runners: `npm run perf` (`tools/perf/`), `node e2e/perf-harness.mjs`.
 
 **Native Node (median, measured-native):**
 
@@ -641,7 +641,7 @@ Every commit updates the status table and the measurement table in this document
 
 **Done when.** Baseline JSON/traces exist; the harness is runnable from the repo; the budgets are written down; no behavior changed.
 
-**Status.** Landed for the repo-side harness: `tools/perf/` (52 native measurements, `npm run perf`, `npm run perf:smoke`), `e2e/perf-harness.mjs` (17 browser steps at 1× and 6× on the disposable `?perf=1` harness), `src/ui/perf.js` counters and opt-in timing regions, and the three baseline files under `docs/optimization-pass/baseline/`. `e2e/perf.mjs` now refuses to seed a real library without `PERF_ALLOW_SEED=1`. The baseline opened H3 (the clash cold path); see §2.4. **Not done:** device paint/compositor traces and heap snapshots (§7.5), which Phase 0's done condition includes. Instrumentation is cheap and stays for the later phases' done conditions — remove it after Phase 6 if it is no longer earning its counters.
+**Status.** Landed for the repo-side harness: `tools/perf/` (52 native measurements, `npm run perf`, `npm run perf:smoke`), `e2e/perf-harness.mjs` (17 browser steps at 1× and 6× on the disposable `?perf=1` harness), `src/ui/perf.js` counters and opt-in timing regions, and the three baseline files under `docs/archive/optimization-pass/baseline/`. `e2e/perf.mjs` now refuses to seed a real library without `PERF_ALLOW_SEED=1`. The baseline opened H3 (the clash cold path); see §2.4. **Not done:** device paint/compositor traces and heap snapshots (§7.5), which Phase 0's done condition includes. Instrumentation is cheap and stays for the later phases' done conditions — remove it after Phase 6 if it is no longer earning its counters.
 
 **Risk.** The fixture itself changes behavior or pollutes a real profile. Keep it isolated and disposable.
 
@@ -1609,7 +1609,7 @@ Measure before committing to these:
 ### E. Key files
 
 - Engine: `src/engine/model.js`, `src/engine/turn.js`, `src/engine/state.js`, `src/engine/written.js`, `src/engine/rows.js`, `src/timers.js`, `src/st-hooks.js`.
-- Perf: `src/ui/perf.js` (counters and timings), `tools/perf/` (native harness), `e2e/perf-harness.mjs` (disposable browser profile), `docs/optimization-pass/baseline/` (recorded JSON).
+- Perf: `src/ui/perf.js` (counters and timings), `tools/perf/` (native harness), `e2e/perf-harness.mjs` (disposable browser profile), `docs/archive/optimization-pass/baseline/` (recorded JSON).
 - UI shell: `src/ui/app.js`, `src/ui/normal.js`, `src/ui/desk.js`, `src/ui/window.js`, `src/ui/hero-shell.js`, `src/ui/canvas.js`, `src/ui/canvas-input.js`, `src/ui/link-engine/index.js`, `src/ui/entry-page.js`, `src/ui/history.js`, `src/ui/st-books.js`, `src/ui/book-write.js`, `src/ui/data.js`, `src/ui/clashes.js`, `src/ui/menus.js`, `src/ui/pieces.js`, `src/ui/show-in-chat.js`, `src/ui/icons.js`, `src/ui/dom.js`, `src/ui/preview.js`, `src/ui/canvas-graph.js`.
 - Entry/panel: `index.js`, `src/panel.js`, `src/bubble.js`.
 - Styles: `src/ui/app.css` (or the built `app.css`), `style.css`.

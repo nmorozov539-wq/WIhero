@@ -371,7 +371,7 @@ A drawn Opens, Closes or Glue (ride along) line's strip also has its **shape**:
 Curve · Arc · Straight · Step, Flip and Bend (curve and arc) for the part picked
 on the canvas, or the whole line when none is; then Remove dot and Reset shape,
 on one row with the link's Remove. The shape is kept with the link, in the
-canvas settings on its source card (docs/LINK_ENGINE.md). On a phone, the picked
+canvas settings on its source card (docs/archive/spec/LINK_ENGINE.md). On a phone, the picked
 line's ghost dots are panned into view above the strip.
 
 | Piece | Strip |

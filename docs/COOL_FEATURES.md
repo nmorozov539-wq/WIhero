@@ -1,10 +1,10 @@
 # WI Hero: cool features
 
-What is planned next, in the order it is planned. This file replaces `AFTER_V1.md`, which is kept for its reasoning in [archive/AFTER_V1.md](archive/AFTER_V1.md). Last updated 2026-11-27.
+What is planned next, in the order it is planned. This file replaces `AFTER_V1.md`, which is kept for its reasoning in [archive/AFTER_V1.md](archive/history/AFTER_V1.md). Last updated 2026-11-27.
 
 The feature freeze for V1 is over. It was broken many times, and it still worked as a pressure cooker. What replaces it is the short set of rules in section 0, and a separate lane for fixes (section 3).
 
-This file holds only features that have been thought through. Optimization has its own plan, [optimization-pass/PLAN.md](optimization-pass/PLAN.md).
+This file holds only features that have been thought through. Optimization has its own plan, [optimization-pass/PLAN.md](archive/optimization-pass/PLAN.md).
 
 **Status marks:** ✅ done (merged; a release may still be pending) · 🔨 in progress · ☐ planned · 💭 concept written, details to settle · ⏸ parked.
 
@@ -42,7 +42,7 @@ The build order is the author's list, with inactive-entry explanations proposed.
 
 ### 2.1 Optimization work
 
-**Released as 0.47.2 on 2026-11-27** (PR #48, merge commit `07cdcef`, straight to main). [optimization-pass/PLAN.md](optimization-pass/PLAN.md) remains the record.
+**Released as 0.47.2 on 2026-11-27** (PR #48, merge commit `07cdcef`, straight to main). [optimization-pass/PLAN.md](archive/optimization-pass/PLAN.md) remains the record.
 
 The pass covered six phases: engine hot paths, the clash-scan and A–Z hangs, the typing path, Hero per-draw work, Normal-mode retention and windowing, and loading/search/launch. The engine work cut generation overhead about 3× on large books (1,000 entries: 35.9 → 7.7 ms; 3,000: 91.3 → 28.8 ms). Opening an entry in a 1,000-entry shared-key book fell from ~17 s at 6× to 82–85 ms worst over three runs; typing to 50–79 ms worst; scrolling to 0 long tasks over three settled runs. The lazy editor, reduced motion and hidden-page pause, teardown, and the repo-side animation checklist (A5) also landed. The user-facing version of this is the 0.47.2 entry in ☰ → Patch notes.
 
@@ -83,7 +83,7 @@ The animations to make it all feel smooth and nice. They are optional (a setting
 
 ### 2.6 Greetings
 
-**Built.** Greetings are active (`GREETINGS` is true in `src/engine/model.js`). The selection behavior and implementation boundaries are in [GREETINGS_DESIGN.md](GREETINGS_DESIGN.md) and [GREETINGS_IMPLEMENTATION.md](GREETINGS_IMPLEMENTATION.md).
+**Built.** Greetings are active (`GREETINGS` is true in `src/engine/model.js`). The selection behavior and implementation boundaries are in [GREETINGS_DESIGN.md](archive/greetings/GREETINGS_DESIGN.md) and [GREETINGS_IMPLEMENTATION.md](archive/greetings/GREETINGS_IMPLEMENTATION.md).
 
 **Selection.** With a single-character chat open, Hero shows that chat's character's greetings for every book, even a book linked only to another character. With no chat, Hero starts without greetings and offers the book's linked characters for an explicit editing choice at the top of the canvas; that pick is transient and never fires a greeting. Unlinking removes a character from that offer but preserves its rules. Greeting nicknames ship with the core system; group chats are excluded.
 
@@ -214,7 +214,7 @@ Do not rebuild these. The feature plan's shipped items are at the top; the old l
 
 | Idea | Where it went |
 |---|---|
-| Optimization pass | 0.47.2: engine hot paths, clash scan, typing, Hero, Normal lists, loading/search and memory. Device paint evidence stays in [PLAN](optimization-pass/PLAN.md). |
+| Optimization pass | 0.47.2: engine hot paths, clash scan, typing, Hero, Normal lists, loading/search and memory. Device paint evidence stays in [PLAN](archive/optimization-pass/PLAN.md). |
 | Patch notes | 0.47.2: ☰ → Patch notes, from [src/changelog.js](../src/changelog.js). |
 | Dice for switches | Built (CONCEPTS 3.5). A swipe keeps the roll; going back past the message before it rolls again. |
 | Lasso to make a pack | Built: drag a box and press P, or long press and drag on a phone. |

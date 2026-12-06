@@ -1,5 +1,5 @@
 // The model: every book's story logic reduced to open rules and close rules per entry.
-// Pure, no SillyTavern imports. See docs/BUILD_SPEC.md sections 2–3 and CONCEPTS.md 3 and 5.
+// Pure, no SillyTavern imports. See docs/archive/spec/BUILD_SPEC.md sections 2–3 and docs/archive/spec/CONCEPTS.md 3 and 5.
 import { canonical, clone, getStringHash, isObject } from './util.js';
 import { DEFAULT_SYNTAX, DEFAULT_TEACH, compileSyntax, normLabel, readWritten, slotKey, syntaxProblems } from './written.js';
 

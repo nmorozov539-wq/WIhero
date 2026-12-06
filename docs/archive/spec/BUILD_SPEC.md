@@ -20,17 +20,17 @@ that building needs as few decisions as possible.
   open single-character chat's character, and Hero shows that character's
   greetings for editing.
 - Trackers (text the model writes) have their own spec,
-  [TRACKERS.md](TRACKERS.md), and the link engine has
+  [TRACKERS.md](../../TRACKERS.md), and the link engine has
   [LINK_ENGINE.md](LINK_ENGINE.md).
 - Building followed N1–N6 (section 13); what came after is in
-  [ROADMAP.md](ROADMAP.md).
+  [ROADMAP.md](../history/ROADMAP.md).
 
 ### Start here (for a coding thread)
 
 1. Read section 1 (the decisions), then sections 2–7 (the engine).
 2. Section 9 maps the code: which file holds what, and where the tests are.
 3. Run the tests with `node --test`. The in-ST checks are in
-   [e2e/](../e2e/README.md), against SillyTavern 1.19.0.
+   [e2e/](../../../e2e/README.md), against SillyTavern 1.19.0.
 4. Keep the decisions as they are. If something here turns out impossible in
    ST, stop and ask the owner rather than choosing a different behavior.
 
@@ -63,7 +63,7 @@ to be changed while building.
 | D9 | **Layout is local.** Positions live in this ST install's extension settings, never in the book. A book exported or imported elsewhere gets the automatic arrangement there. |
 | D10 | **Export is ST's file.** Exporting a book from WI Hero downloads the same JSON file ST would. Story logic travels with it (section 2); layout doesn't. |
 | D11 | **Card-embedded books keep their story logic** (section 2). ST's own "import the embedded lorebook?" prompt is left alone: yes gives a normal book with working story logic, no means the book is never used. |
-| D12 | **Links are always drawn in full**, however far they run across the canvas. No stubs or cut-off links (explored in the sketches and dropped: it trades one kind of clarity for another). Links are laid out by the link engine (`src/link-engine`, docs/LINK_ENGINE.md): smooth lines that go around cards, and can be shaped by hand. |
+| D12 | **Links are always drawn in full**, however far they run across the canvas. No stubs or cut-off links (explored in the sketches and dropped: it trades one kind of clarity for another). Links are laid out by the link engine (`src/link-engine`, docs/archive/spec/LINK_ENGINE.md): smooth lines that go around cards, and can be shaped by hand. |
 | D13 | **Preview runs the real engine** (the same `src/engine/` code as the chat) for every rule, never a separate rule checker, so it can't disagree with what happens in a chat. Only keyword matching is its own, since it doesn't run ST's scan. It follows D1: a lock phrase in the pretend reply shows as "from the next message". |
 | D14 | **The inspector opens half height** with the card visible above it. Top: the first two lines of the entry's text (tap to open the entry). Then one plain sentence per piece, the same sentences as the entry page's Story logic; tapping one expands it for editing, one at a time. Tapping a port opens the inspector with that piece expanded. Help lines sit behind a small "?". Drag up for full height. **[layout change]** to LAYOUT "Inspector" (was: every piece expanded with its help line). |
 | D15 | **Mask text is written on the entry page** through a row of chips above Content: "Main · ruined · rebuilt". A chip switches the text box to that version, with its own token count; a dot marks the version active in the open chat. The inspector's mask block has "Edit text", which opens the entry on that chip. **[layout change]** to LAYOUT "Entry page" (was: mask blocks stacked under Content). |
@@ -508,7 +508,7 @@ All in `extension_settings.wihero`, saved with ST's `saveSettingsDebounced`:
   of the canvas. Fit zooms out until every card shows.
 - **Tidy**: rerun the layout on everything on the canvas, keep the old
   positions for Undo.
-- **Link routing** around cards is the link engine (docs/LINK_ENGINE.md):
+- **Link routing** around cards is the link engine (docs/archive/spec/LINK_ENGINE.md):
   smooth curves, lanes apart, and hand shaping in a line's strip.
 
 ---
@@ -631,7 +631,7 @@ The tests live in `test/`, one file per area (`engine`, `moments`, `trackers`,
 `preview`, `pieces`, `links`, `canvas`, `link-engine`, `book`, `st-books`,
 `snapshots`, `history`, `explain`, `html`, `cheap`, `sample`, `ui`); `test/sim.js` plays
 turns and `test/fixtures/card-book.js` holds ST's card conversion. The in-ST
-and browser checks are in `e2e/` ([e2e/README.md](../e2e/README.md)).
+and browser checks are in `e2e/` ([e2e/README.md](../../../e2e/README.md)).
 
 ---
 
@@ -762,7 +762,7 @@ testable.
 | **N6 Safety and the bubble** | Section 17: catch-up (D24), compatibility and health (D25), the chat bubble (D26). | Replies written with WI Hero off are caught up oldest first and land where always-on play would; an untested ST version is named; a missing thread stands the engine down to plain World Info; the bubble counts and names what reached the prompt. |
 
 After N6 came the phone rounds, the piece bar, the desktop layout, the UI
-audit's four phases (D27–D31) and everything since. [ROADMAP.md](ROADMAP.md)
+audit's four phases (D27–D31) and everything since. [ROADMAP.md](../history/ROADMAP.md)
 lists them with their PRs.
 
 ---
@@ -794,8 +794,8 @@ didn't contradict it:
 
 Greetings are active (CONCEPTS 3.12, COOL_FEATURES 2.6 "Greetings"). This
 section is how they work. The product design is in
-[GREETINGS_DESIGN.md](GREETINGS_DESIGN.md); implementation boundaries are in
-[GREETINGS_IMPLEMENTATION.md](GREETINGS_IMPLEMENTATION.md).
+[GREETINGS_DESIGN.md](../greetings/GREETINGS_DESIGN.md); implementation boundaries are in
+[GREETINGS_IMPLEMENTATION.md](../greetings/GREETINGS_IMPLEMENTATION.md).
 
 ### 15.1 What a greeting is
 

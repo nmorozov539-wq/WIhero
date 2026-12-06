@@ -4,7 +4,7 @@
 // This page imports the editor eagerly on purpose: it is the fixture for editor behaviour, not for ST's launch
 // (e2e/desktop/boot.html with index.js is the L1 boot page). `wihero.ready` is already resolved for parity.
 //
-// `?perf=1` swaps that library for the disposable optimization profile (docs/optimization-pass/PLAN.md, B0): 40
+// `?perf=1` swaps that library for the disposable optimization profile (docs/archive/optimization-pass/PLAN.md, B0): 40
 // generated books, one 1,000-entry "Perf Big" book with a placed canvas, a 100 KB entry, and a long chat. It is not
 // saved anywhere but this page's localStorage, and e2e/perf-harness.mjs drives it. Without `perf` nothing changes.
 import { createLibrary } from '../../src/ui/st-books.js';

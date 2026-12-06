@@ -1,4 +1,4 @@
-// Process-wide perf counters for the optimization pass (docs/optimization-pass/PLAN.md, B0). Counters are always
+// Process-wide perf counters for the optimization pass (docs/archive/optimization-pass/PLAN.md, B0). Counters are always
 // on and are plain integer increments; timing regions are opt-in (`perf.timing = true`) and allocate nothing while
 // they are off. No DOM, no SillyTavern, no imports: Node tests and the browser harness share this module.
 //

@@ -1,7 +1,7 @@
 // WI Hero: story logic for SillyTavern's World Info. Entries open as the story reaches them and close once it
 // moves past. The engine and its ST wiring (N1), and the editor that opens from ST's World Info button (N2).
 // The editor is a separate chunk (L1): it is imported when the drawer opens, not while ST launches.
-// See docs/BUILD_SPEC.md.
+// See docs/archive/spec/BUILD_SPEC.md.
 import { MODULE, getSettings } from './src/settings.js';
 import { ensureSettings, filterChoices } from './src/ui/data.js';
 import { createLibrary } from './src/ui/st-books.js';

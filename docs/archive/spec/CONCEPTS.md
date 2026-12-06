@@ -22,7 +22,7 @@ the original design (DESIGN.md, in the git history), these win.
 - Nothing WI Hero adds is sent to the model. Only the entry text that gets
   injected reaches the LLM, as with plain World Info. The one exception is
   opt-in per book: a book whose trackers WI Hero teaches sends one short
-  instruction ([TRACKERS.md](TRACKERS.md) 3.2).
+  instruction ([TRACKERS.md](../../TRACKERS.md) 3.2).
 
 ## 2. Core rules
 
@@ -360,7 +360,7 @@ by the model**: WI Hero reads each new reply for the slot's line (in the book's
 syntax, such as `[Gold: 7]`) and sends the newest value from the next message
 on. The entry's own text is the start value; a written mask is on while it
 holds a value. Values are story state, so they rewind. The full rules are in
-[TRACKERS.md](TRACKERS.md).
+[TRACKERS.md](../../TRACKERS.md).
 
 ## 4. Linking and the canvas
 
@@ -557,7 +557,7 @@ a top-level `wihero` field to `extensions.wihero` (read from either on load).
 - Greeting selection for group chats (3.12); group chats are after the
   single-character feature.
 - Planned and parked features (locks that match by meaning, among others) are
-  in [COOL_FEATURES.md](COOL_FEATURES.md).
+  in [COOL_FEATURES.md](../../COOL_FEATURES.md).
 - Out of scope for now: several books on one canvas, cross-book links,
   variables, loops or math in story logic, endings as a separate system (gates
   and close gates already cover them).

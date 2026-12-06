@@ -56,7 +56,9 @@ share it.
 
 Run the tests with `node --test` (GitHub Actions runs them on every PR). The
 in-ST checks are in [e2e/](e2e/README.md),
-and the spec is in [docs/](docs/), starting at [BUILD_SPEC.md](docs/BUILD_SPEC.md).
+and the in-ST checks are in [e2e/](e2e/README.md). The live docs
+(planned work and trackers) are in [docs/](docs/README.md); the old spec set is
+archived under [docs/archive/spec/](docs/archive/spec/BUILD_SPEC.md).
 Every change goes through a PR to `main`. A PR with real updates (anything a
 person can see or use differently) sets `version` in `manifest.json` to
 `0.<PR number>.0`; a PR with only bug fixes keeps the current version.

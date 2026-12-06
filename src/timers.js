@@ -1,5 +1,5 @@
 // ST's own sticky effect, read so gating never cuts a running sticky short. No SillyTavern imports.
-// See docs/TECHNICAL_NOTES.md section 2.
+// See docs/archive/spec/TECHNICAL_NOTES.md section 2.
 import { stKey as entryKey } from './engine/model.js';
 
 /** Copy of ST's KNOWN_DECORATORS (world-info.js 100), which isn't exported. */

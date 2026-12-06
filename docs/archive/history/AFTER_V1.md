@@ -32,7 +32,7 @@ Big ideas we agreed are worth doing, but not in V1. Each has a short note on why
 
 ## Masks the model writes → Trackers
 
-Grew into its own spec, [TRACKERS.md](TRACKERS.md), built in 0.37.0. Any text slot (an entry's main or a mask) can be written by the model, read from the chat with a syntax the user designs, and kept in the chat's story state so it rewinds. The preset findings from 2026-11-09 are in its section 10.
+Grew into its own spec, [TRACKERS.md](../../TRACKERS.md), built in 0.37.0. Any text slot (an entry's main or a mask) can be written by the model, read from the chat with a syntax the user designs, and kept in the chat's story state so it rewinds. The preset findings from 2026-11-09 are in its section 10.
 
 ## Greetings, the strict version
 
@@ -55,7 +55,7 @@ Parked while polishing for V1. Each one is a new behavior or a new view, not a f
 Asked for during the feature freeze. Both need a new system; undo got an exception.
 
 - **Granular undo: one history over text, params, logic and layout.** *Built in 0.42.0 as a freeze exception (user, 2026-11-11): Ctrl Z / Ctrl Shift Z and the canvas's arrows, see LAYOUT "Sheets and toasts".*
-- **Gating on a tracker value** ("open *Rich* when Gold is at least 100"). Needs comparisons, which CONCEPTS 9 keeps out for now. See [TRACKERS.md](TRACKERS.md) section 8.
+- **Gating on a tracker value** ("open *Rich* when Gold is at least 100"). Needs comparisons, which CONCEPTS 9 keeps out for now. See [TRACKERS.md](../../TRACKERS.md) section 8.
 
 ## From the canvas controls study, 2026-11-11
 
@@ -79,7 +79,7 @@ A no-commitment brainstorm. Nothing here is planned; each line is the idea plus 
 - **Endings.** Underneath, an ending is a gated entry. The one real rule it would add: when an ending fires, it closes the rest of the book. Then a counter ("ending 2 of 4"), the player view and the dead branch report all know what an ending is. Telling the model to wrap up stays in the entry's own text. Needs more thought.
 - **Pack kinds.** Ready-made kinds such as chapters and arcs, each with exactly one behaviour. A chapter is ordered: opening the next closes the last. An arc spans chapters and shows progress. Catch: a pack is only a tag today (CONCEPTS 3.9), so kinds need somewhere to live.
 - **Chapters in the chat.** When the first entry of a chapter pack opens, the chat gets a quiet "Chapter: The Mill" divider. Pack names become the story's table of contents.
-- **Cycles, event-driven only.** Masks that rotate (dawn, day, dusk, night) when the story says so: a lock phrase like "next morning", or a value the model writes (see [Trackers](TRACKERS.md)). Counting turns doesn't work, because 100 messages can be one 10-minute scene.
+- **Cycles, event-driven only.** Masks that rotate (dawn, day, dusk, night) when the story says so: a lock phrase like "next morning", or a value the model writes (see [Trackers](../../TRACKERS.md)). Counting turns doesn't work, because 100 messages can be one 10-minute scene.
 
 ### Canvas and editor
 
@@ -103,7 +103,7 @@ A no-commitment brainstorm. Nothing here is planned; each line is the idea plus 
 
 ### Beyond WI Hero
 
-These would be a separate chat-display extension (a "ChatHero"). They share one engine with Trackers ([TRACKERS.md](TRACKERS.md)): a syntax, the instruction that teaches it, and a parser that hides it from the bubble.
+These would be a separate chat-display extension (a "ChatHero"). They share one engine with Trackers ([TRACKERS.md](../../TRACKERS.md)): a syntax, the instruction that teaches it, and a parser that hides it from the bubble.
 
 - **Time dial.** No real time tracking: the model just writes `Time: 22:37`, and the bubble shows a small circle in four quarters with a hand that rotates, with a little animation. The value could also drive event-driven cycles.
 - **Floating trackers.** Preset trackers print inventory, time and location right in the chat. Strip them and show floating buttons instead.

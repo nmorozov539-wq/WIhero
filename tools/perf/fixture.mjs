@@ -1,4 +1,4 @@
-// Deterministic fixtures for the in-repo benchmarks (docs/optimization-pass/PLAN.md, B0).
+// Deterministic fixtures for the in-repo benchmarks (docs/archive/optimization-pass/PLAN.md, B0).
 // Every generator takes a seed and returns the same data for the same arguments. No Math.random, no SillyTavern,
 // no real library: these are synthetic books, chats and saved-canvas shapes, built to the plan's scales.
 //

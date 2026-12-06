@@ -1,4 +1,4 @@
-// A small work queue for book loads (M1, docs/optimization-pass/PLAN.md §5). Home's entry counts are background work:
+// A small work queue for book loads (M1, docs/archive/optimization-pass/PLAN.md §5). Home's entry counts are background work:
 // they must not hold up the book the reader opens, and leaving Home must drop the ones that have not started yet.
 //
 // `load` is the only thing that reads a book: the library's own `get`, with its `loading` map, so a name is never

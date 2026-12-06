@@ -1,4 +1,4 @@
-// Search's index (M4, docs/optimization-pass/PLAN.md §2.3). The overlay used to lowercase every title, key word and
+// Search's index (M4, docs/archive/optimization-pass/PLAN.md §2.3). The overlay used to lowercase every title, key word and
 // folder on each keystroke and scan every book in the library, after loading all of them. Now one corpus per book is
 // built on demand and kept until that book's revision (V1) changes, and the overlay only scans books that are loaded;
 // the rest are named as "not searched yet" and can be loaded in the background.
