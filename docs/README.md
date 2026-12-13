@@ -6,7 +6,7 @@ The live documents are short on purpose:
   is planned, plus the fixes lane.
 - [TRACKERS.md](TRACKERS.md) — the shipped tracker system: what the model
   writes and how it is read.
-- [TRACKERS_CONCEPT.md](TRACKERS_CONCEPT.md) — the open design discussion for
+- [tracker-porn.md](tracker-porn.md) — the open design discussion for
   trackers that drive logic.
 
 Everything else is in [archive/](archive/README.md): the old spec set, the
