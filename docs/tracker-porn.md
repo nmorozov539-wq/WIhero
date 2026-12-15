@@ -1,22 +1,35 @@
-# Trackers, writable fields and conditions
+# Trackers V2 — writable fields and conditions
 
-Open design discussion, 2026-12-08. [TRACKERS.md](TRACKERS.md) describes the shipped system. This draft records the direction so far. The names and canvas controls are provisional.
+Design discussion, 2026-12-15. [TRACKERS.md](TRACKERS.md) describes the shipped system. V2 records the agreed direction, with proposals and open questions marked below. The examples illustrate writes in one possible book syntax.
 
 ## Where the model writes
 
-“I built an inventory tracker” describes something an author made. The piece they give the model is a **writable field**. It can occupy the whole text of an entry or a mask, as a written slot can today. The proposal also lets an author place fields inside that text. A single character sheet could hold fixed prose and several independently writable fields. Updating one field preserves the prose and the other fields.
+A field is an area of an entry or mask the model can update. It can occupy the whole note or sit inside authored prose alongside other fields. Updating one preserves the rest. A tracker is what an author builds with these fields.
 
-The author chooses how specific each field should be. *Purse* might hold “a bent silver key, some loose coins and a letter.” That’s useful story content on its own. The same sheet can have a *Gold* field that holds a number. For gold, silver and copper, an author can keep one free-form account of the purse or use a separate field for each balance they want to compare.
+An author writes “Anya is wearing a blue dress” and makes “a blue dress” writable. The note can still use keywords or be Permanent. If the author later connects a condition to Outfit, the field keeps its identity, prompt and chat history. There is no conversion step between Normal and Hero mode.
 
-The book author can enable **Append only** for a field. Each model write to that field adds new text after the existing content. WI Hero applies the configured behavior automatically. The model only supplies the text to add.
+Keep four things separate:
+
+| What | Outfit example |
+| --- | --- |
+| The note stores a reference at the chosen position | Anya is wearing *[field ID]*. |
+| The chat holds the current value for this swipe | a red coat |
+| The note can render the value in prose | Anya is wearing a red coat. |
+| The book defines how the model writes a change | `[Outfit: a red coat]` |
+
+Authors should rarely have to see the syntax. Whether the model also sees a labelled value in the injected note is open. The write instructions must still explain how to address the field.
+
+Ordinary writes replace the value. With **Append only**, WI Hero adds the supplied text after the existing content. The writer supplies only the addition. Numbers and lists have further rules below.
 
 ## Placing a field in a note
 
 The proposed note editor has Text and Trackers modes. The control at the top of the note and a Tracker piece dropped onto a canvas entry both lead into Trackers mode. Turning selected text into a value field preserves the entire selection as its authored starting value.
 
-A field can also be placed directly in a blank note. Dropping Gold inserts its template at the chosen position. Dropping a plain writable field inserts a highlighted line where the model's text will appear. Placement keeps the author in the note. The prompt editor opens only when the author deliberately taps its control.
+A field can also be placed directly in a blank note. Dropping Gold inserts a numeric field at the chosen position and leaves the amount to the author. Dropping a plain writable field inserts a highlighted line where the model's text will appear. Placement keeps the author in the note. The prompt editor opens only when the author deliberately taps its control.
 
-Value templates can supply an editable prompt. For custom fields the author decides what belongs there. An empty prompt gets a quiet cue in Trackers mode so the author can discover it before opening the editor. Inside the editor, dim placeholder text can illustrate what to write. The placeholder is an editing hint and stays out of the model's instructions.
+The author supplies the field prompt explaining what to record and when. A Custom field starts with the book's syntax. A preset such as Gold can supply an editable prompt, numeric settings and a write format. The starting value comes from the author, including any selected text. A preset never decides how much gold someone has.
+
+Flag an empty prompt quietly in Trackers mode. The prompt editor can show an example as placeholder text. Keep that hint out of the model's instructions.
 
 ## Book manifest
 
@@ -40,21 +53,31 @@ WI Hero should be able to form instructions from the fields currently listening.
 
 The exact prompt wording and delivery are deferred. Whether to send one message or several, where instructions belong in the preset, and whether SillyTavern variables could help assemble or place them remain open.
 
+## When a field listens
+
+Today an open slot can receive a write even when its entry's keywords did not match. With teaching enabled, its instructions can reach the writer without the entry's biography. An entry waiting on its gate or closed does not listen. See [the shipped rules](TRACKERS.md).
+
+**Open for V2.** Decide which fields to teach and which writes to accept when an entry is open but absent from the prompt. Test a permanent inventory and a book with dozens of occasional characters. Keep those decisions separate from retaining a value on a swipe and reading it locally. A gate comparison should not have to inject the source entry.
+
 ## What a condition can read
 
-The author's starting value supplies entry content. Field logic waits for a write. Gold authored as `120` can appear in the opening prompt while a gate on `Gold ≥ 100` still waits. A later write of `120` qualifies even though the displayed balance looks the same.
+An authored starting value counts immediately. Gold starting at `120` satisfies `Gold ≥ 100` before the first reply. The writer can omit an unchanged balance indefinitely. A later write of `120` is a write even though the balance did not change. Starting a chat with that balance does not itself choose a write-triggered route.
 
-Clearing Gold leaves it unset for live comparisons until the next numeric write, even if the entry displays its starting text again. A qualification already remembered by a gate survives the clear.
+An explicit clear leaves the value unset for live comparisons. A remembered qualification survives. Resetting to an authored value would restore its comparisons. How to expose reset and render a cleared field, especially a written mask with fallback text, remains open.
 
-A **condition** can read a field directly. On the canvas the connection might come out of the character sheet, but the author needs to be able to say which field it reads. A text condition can test an exact value such as `Route = mine`. A number condition can make a comparison such as `Gold ≥ 120`. Several conditions can read the same field.
+A condition reads a specific field by ID. Several conditions can read the same field. Text supports whole-value comparisons such as `Route = mine`. Authors can mark a field numeric to enable comparisons such as `Gold ≥ 120`.
 
 Text conditions compare the whole value, ignoring capitalization, surrounding whitespace and a single trailing period. The field keeps the original text for display. For `Outcome = success`, `Success.` matches. A question mark carries meaning, so `success?` takes the `else` route if one is wired. The same applies to distinct values such as `partial success` and `unsuccessful`.
 
-The model supplies any judgment about the fiction. For example, an author can ask it to write `mine` when the player commits to taking that route. WI Hero can then test the recorded value. Likewise, using `Location = market` requires an author to create a Location field and tell the model whose location to record and when to update it. Writing on arrival and departure can suffice. The field holds the last reported location. The Market entry firing establishes only that it fired.
+### Finding Pip
+
+Pip disappears. A Moment opens the entries for the bed, wardrobe and curtains. Now even a broad keyword like *bed* can bring a clue into the prompt. “I refuse to look under the bed” might earn a joke, a hint or silence. The writer decides. The entry firing proves only that the clue was supplied.
+
+Put an Outcome field on an entry that can listen throughout the encounter. Ask the writer to report `found` when Pip is discovered or `gave up` when the search ends unsuccessfully. Either result closes the remaining clues. An empty wardrobe alone ends nothing. The opening and closing gates already delimit the search, so the author need not maintain a separate Searching flag.
 
 ## Tracing fields on the canvas
 
-An entry can hold any number of fields. For each source and destination entry pair, WI Hero allows at most one distinct field from the source to supply logic to that destination. Gold can feed both Deal and Toll. Once Gold feeds Deal, trying to wire Location from the same sheet to Deal raises an author notification and leaves the existing wiring intact. The notice identifies both fields and the destination, for example “Deal already uses Gold from Character Sheet. Choose which field should feed Deal.” A link from the sheet's own firing is an entry dependency and can coexist with the field link.
+Several fields on one sheet can feed the same destination. Store each condition's source field independently. A dependency on the sheet firing can coexist with them. A compact canvas may bundle those connections into one line. Selecting it or the gate should reveal every field, test and group without changing the underlying rules.
 
 The sketch gives each field its own connection point on the entry. A dependency on the entry firing starts at the entry's ordinary connection point. A dependency on Gold starts at Gold, even when both links lead to the same gate.
 
@@ -62,12 +85,16 @@ A single field could show its label at rest. Several fields could fold down to i
 
 ## What a gate remembers
 
-The author chooses how to use a comparison or a combined requirement. Take `Gold ≥ 120 AND Location = market`.
+Memory belongs to the receiving requirement. A link could expose the control visually. Two gates can read the same field with different memory settings.
 
-- **While true.** A merchant's deal is eligible while both comparisons hold. If the player spends down to 80 gold, the deal waits. It can become eligible again on a later visit. Falling below the threshold needs no explicit else or close gate. Closing the deal would retire it for this story branch.
-- **Once met.** A guild invitation requires the player to have held 120 gold at the market. WI Hero remembers the first time the whole requirement holds. A courier can deliver the invitation later, after the player has left. The qualification counts even if the deal never fired.
+Take a disguise described on one sheet by `Coat = red AND Badge = brass`.
 
-The scope of memory matters. If the author remembers **each comparison independently**, having 130 gold at home and later arriving at the market with 80 satisfies the two milestones. If the author remembers **the combined requirement**, that sequence never qualifies. Remembered qualifications rewind with the story. A gate that specifically needs the deal to have fired can still use the existing firing condition.
+- **While true.** A note about how guards address uniformed couriers is eligible while both match. Taking off the coat makes it wait. Putting it back on restores eligibility. No close gate is needed.
+- **Once met.** A later witness can describe the complete disguise if both pieces were ever worn together. Qualification counts even if the guards' note never fired. A requirement that needs an actual firing can still test that separately.
+
+Remembering each comparison independently would count wearing the coat yesterday and the badge today. Remembering the group requires both at once. Remembered qualifications rewind with the story.
+
+**Proposal.** Allow Else on a While true requirement. It would follow the current comparison each time the gate is checked. Decide what an unset input does before relying on Else. The write-triggered Else below has different timing.
 
 ## Choosing a route when a field is written
 
@@ -79,16 +106,37 @@ The [switch rework](COOL_FEATURES.md#212-switches-and-the-rotating-pool) gives t
 
 ## Receiving a numeric write
 
-A numeric field gives WI Hero a chance to handle small drifts in the model's output. Suppose the book expects `Gold: 120` and receives `Gold: one hundred and twenty.` The proposed reader can recognize the field using the book's syntax and interpret the number words as 120. Comparisons can use that number. An author may want amounts written in words, so recognition and rewriting the displayed or prompted value as digits are separate concerns. Making normalization optional is an idea to tune.
+The author controls numeric typing. A text field containing `120` can stay text. Once marked numeric, a field stays numeric until the author changes it. Adding or removing a gate never changes the source type.
 
-The intended repair is an unambiguous change of form. If Gold holds `120` and the model writes `90 or 100`, WI Hero keeps the last usable balance and skips routing for that write. A field awaiting its first usable number stays unset. An explicit empty write still clears the field. Accepted numeric formats and the precise effect of the normalization control remain open. Testing a balance also leaves arithmetic such as deducting a price as a separate design question.
+| Incoming value | Result |
+| --- | --- |
+| `100` | Accept 100 |
+| `One hundred` or `100 coins` | Normalize to 100 and report the repair |
+| `190 and 79` or `90 or 100` | Reject, keep the last usable balance and skip routing |
+| Explicit empty write | Clear |
+
+Without a previous usable balance, rejection leaves the field unset. The aim is to repair unambiguous forms. Accepted formats and whether to preserve the original wording for display remain open.
+
+### Relative writes (proposal)
+
+After buying an apple, the writer reports a deduction of five. WI Hero applies it to 120 and stores 115. The model supplies the amount. The author need not define a purchase rule. Automated consequences are a [separate parked idea](COOL_FEATURES.md#5-parked).
+
+`[Gold: -5]` illustrates the ambiguity with setting a negative balance. Decide how to distinguish those operations, whether to allow both and what happens without a balance. Test two distinct purchases of five against processing one purchase twice.
+
+## Lists
+
+**Agreed direction.** Keep a structured collection behind an ordinary field. Authors can add or remove items incrementally without seeing JSON. Losing an apple from a five-item inventory should leave the four other items untouched. A compass described as “small, slightly damaged” must survive as one item. Display punctuation need not define item boundaries.
+
+**Illustrative syntax.** `[Inventory + A small, slightly damaged compass]` supplies one item. `[Inventory - Apple]` asks to remove one. The starting-value editor, boundaries, duplicate handling and removal matching need a separate design pass.
+
+**Logic deferred.** V2 does not specify list comparisons or individual item connections. Decide what a wire to a Silver key would follow if the key disappeared and another arrived. A fixed equipment slot may have an identity that a changing list member lacks.
 
 ## Showing field writes in the chat bubble
 
-Users can choose which field interactions appear in the chat bubble, including updates, clears, appends and rejected writes. They can show all of them or select the kinds they care about. Each interaction gets a short summary with details available in place. For example, “Gold write rejected” can expand to show that the model wrote `90 or 100` and WI Hero kept `120`. The default selection and exact controls are open.
+Report repairs, unexpected input and rejections alongside ordinary updates, appends and clears. Let the user choose which kinds to show. Expand “Gold write rejected” to see the original `90 or 100` and the retained `120`. A repair should show both the incoming words and the accepted number. Defaults and controls remain open.
 
-## Where the discussion paused
+## Timing and checks before implementation
 
-WI Hero reads a completed reply's writes together. The next generation's gate checks use the resulting values. This also gives a defined result if an existing book contains conflicting field wiring: line order across fields cannot create a temporary qualification.
+Read a completed reply's writes together. The next generation checks the resulting values. Swapping the order of writes to different fields must never create a momentary qualification for a combined gate.
 
-Field editing, write syntax and instructions still need design against the shipped behavior. The sketch illustrates where a field and its outgoing condition might appear. The UI and implementation order remain open.
+The shipped reader takes the last match per slot. Decide how repeated writes to one field work for append, list operations and deltas. Test editing, continuing, regenerating, swiping and rewinding. Reprocessing the same reply must not apply a change twice, and two distinct identical changes must both count. Prompt delivery, field lifetime, exact syntax and implementation order remain open.

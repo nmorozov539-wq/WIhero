@@ -1,6 +1,6 @@
 # WI Hero: cool features
 
-What is planned next, in the order it is planned. This file replaces `AFTER_V1.md`, which is kept for its reasoning in [archive/AFTER_V1.md](archive/history/AFTER_V1.md). Last updated 2026-11-27.
+What is planned next, in the order it is planned. This file replaces `AFTER_V1.md`, which is kept for its reasoning in [archive/AFTER_V1.md](archive/history/AFTER_V1.md). Last updated 2026-12-15.
 
 The feature freeze for V1 is over. It was broken many times, and it still worked as a pressure cooker. What replaces it is the short set of rules in section 0, and a separate lane for fixes (section 3).
 
@@ -93,13 +93,13 @@ The animations to make it all feel smooth and nice. They are optional (a setting
 
 ### 2.7 Trackers: values drive logic
 
-Time to make their values affect logic. This is the one new layer the switch redesign and the rotating pool stand on, so it is written as a concept here and used in 2.9 and 2.12.
+[Trackers V2](tracker-porn.md) records the current design. [TRACKERS.md](TRACKERS.md) covers the shipped whole-slot writer. V2 lets authors put several writable fields inside a note and connect them to gates later without rebuilding the note.
 
-**Today.** A tracker is a text slot the model writes, read from the reply with a syntax the user designs, and kept in the chat state so it rewinds ([TRACKERS.md](TRACKERS.md)). Nothing can gate on what it says. Gating on a value ("open *Rich* when Gold is at least 100") would need comparisons, which CONCEPTS 9 keeps out.
+**Acceptance story.** Pip hides. A Moment opens a group of clues. “Bed” can now supply a hint even if the player refuses to look underneath. The model decides what happens. When the writer reports that Pip was found or the search was abandoned, close the clues. Simply firing the bed entry establishes neither outcome.
 
-**Direction: a named value.** A value with a name, written by the model (a tracker) or by the engine (dice, a draw), read by gates by **equality** only ("this value names this route"), and rewound with the chat. Equality is a much smaller thing than comparisons: a finite set of names, no arithmetic. Comparisons stay out until a book needs them.
+**Decisions.** Gates can compare text and author-declared numbers. Starting values count immediately. Several fields from one note can feed one destination. The receiving requirement chooses While true or Once met, including for a group of comparisons. Testing a value, receiving a write and firing an entry are distinct. A draw or dice roll can still name a route in chat state.
 
-**Also here:** "When *X* is written" as an item in other entries' gate rows (a stronger signal than a key word), from the roadmap's Later list.
+**Open.** Explore Else for live conditions and relative numeric writes (the model reports a change, WI Hero calculates the balance). Lists should support incremental edits. Item identity and logic need their own design. Keep “When X is written” available for discussion as a gate item.
 
 ### 2.8 Book management
 
@@ -149,19 +149,25 @@ The author's first hand test of switches and dice was the tavern book (`sample1.
 
 #### The switch, redesigned (concept)
 
-A switch is a fork where the player picks one route. It is a pattern of ordinary parts, not a machine.
+A switch handles commitment. A live condition can change eligibility on every check. A switch responds to a decision and can keep that route even if the underlying field changes later. See [route timing in V2](tracker-porn.md#choosing-a-route-when-a-field-is-written).
 
 - **Root.** A regular entry with the setup and hints about the routes. It must be *open*, not *fired*, so nobody has to say anything matching for the fork to exist (a parameter to configure). It can be Permanent, so the hints stay in the prompt while the fork is undecided.
 - **Options**, one per route. Short entries triggered by keywords. Each carries just enough for the model to avoid inventing facts about the route and to judge whether the player has committed. Matching an option only injects its text and closes nothing. No match means the player is improvising, which is valid. Options retire once a route is chosen (usually).
 - **Commitment.** A named value (2.7) that names the chosen route, for example `Route: mine`. The model writes it when it judges the player has committed; it rewinds with swipes. One value names one route, so routes exclude each other by construction. No value means no decision yet. **A commitment is locked by default** (a point of no return).
-- **Route content**, one entry or pack per route. It opens when the value names its route.
+- **Route content**, one entry or pack per route. It opens when the switch selects its route. A locked choice survives later updates to the source field.
 - **Dice** write the commitment value instead of the model.
 
 **Known limits.** The commitment arrives one reply late: the reply in which the player commits runs on the hints. If the model never writes the line, the fork stays open, and a hand-pick (like the mask hand-pick) is the fallback. The design needs gating on a named value.
 
 #### The rotating pool (concept)
 
-A switch picks one route once, for good. A pool picks again and again. It uses the same idea (a value says which content is open), but the engine's draw writes the value, and the draw repeats.
+A pool can draw again and again. A player request and a visit to a hub are two ways to start a draw.
+
+**On-demand progress.** The conversation stalls. The player presses *Move story forward* without seeing the options. Draw one eligible event and make its information available for the next reply. A beginner can put a few ordinary events in a pool and use the button without wiring a hub. An author can later add gates, tracker comparisons, retirement rules and relative weights. For example, a letter can always arrive while a visit from the witch depends on the earlier raid.
+
+**Open questions.** Should a manual request always pick something if possible? Weights choose among candidates, while independent chances can leave no winner. Decide what to show for an empty pool, a second press or a swipe. A draw, the text reaching the prompt and the event playing out are separate facts. Test a drawn entry that misses the prompt budget before deciding when to consume it.
+
+**Automatic draws on visits**
 
 - **Hub.** A regular entry (keywords, Permanent or Vectorized). It marks a visit.
 - **Events.** Regular entries with their own gates. An event is **eligible** when its gate is met and it is not closed. This is the test the engine already applies to riders (`mayFire`). An event leaves the pool for good through the usual closes: Once, a close gate, or a firing budget.
@@ -181,14 +187,14 @@ A gate can wait on engine-counted conditions (messages since an entry last fired
 
 - **Closed is absolute.** The temporary "not now" is Waiting.
 - **Considered and dropped (2026-11-23/24):** a *soft close* (a flag on a close that something can later undo) and a *force open* (an override of the closed status). Each needs a stored flag plus something to clear it; a waiting gate clears itself. Three tiers of closed were dropped for the same reason; a budget is a reason, not a tier.
-- The one new layer is the named value (2.7); gate readings (equality, since it last fired, visits) extend the gate vocabulary that exists.
+- Field comparisons follow 2.7. A manual draw does not depend on detecting a visit.
 
 #### To settle later
 
 - What ends a visit: the event finishing, a number of messages, or a player action. Probably a setting offering all three.
 - Whether a cooldown is set per event or once on the hub.
 - Whether a gate that goes false again puts an event back to waiting mid-event (probably yes, but deliberately).
-- A later commitment line: "undone by a later line" and "locked by default" disagree; the first commitment should probably be write-once, with an optional "changeable".
+- Default to locking the first nonempty decision. Settle the control for allowing later nonempty writes to choose again.
 - Migration of existing dice forks (the sample book uses one).
 - What exactly counts as a firing for the budget (2.9).
 
@@ -231,6 +237,9 @@ Do not rebuild these. The feature plan's shipped items are at the top; the old l
 Ideas without a date. Each line is the idea plus any catch.
 
 **Story logic**
+- **Authored consequences (first to revisit).** An author sets the price of an apple. The model reports a purchase and WI Hero deducts the price. This differs from a [relative write](tracker-porn.md#relative-writes-proposal), where the model supplies the amount. Explain who updates Gold and Inventory so the writer and engine never charge twice. Distinguish two identical purchases from replaying one reply, including edits and swipes.
+- **Anchor entries and packs.** While an anchor is open, a pack could temporarily admit broad keywords such as *bed* for Pip's search. Reading “is open” differs from “has fired”. Explore shared pack gates, circular dependencies and whether repeated scenes need fresh history before adding a Scene piece.
+- **Local player choices.** The model offers choices, the player picks locally and WI Hero sends the result back into the conversation. A separate player-facing project. Consider free text, cancellation and options left over after a swipe.
 - **Endings.** An ending is a gated entry; the one new rule: when it fires, it closes the rest of the book. Then a counter ("ending 2 of 4"), the player view and the dead branch report all know what an ending is.
 - **Pack kinds.** Chapters (ordered: opening the next closes the last) and arcs (span chapters, show progress). Catch: a pack is only a tag today (CONCEPTS 3.9), so kinds need somewhere to live.
 - **Chapters in the chat.** When a chapter's first entry opens, a quiet "Chapter: The Mill" divider appears.
