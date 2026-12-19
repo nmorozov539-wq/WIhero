@@ -121,12 +121,17 @@ svg.i.s { width: 16px; height: 16px; }
 .item.ent .switch:not(.on) { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
 .item.ent .switch:not(.on)::after { background: var(--accent); box-shadow: none; }
 .bang { flex-shrink: 0; width: 17px; height: 17px; border-radius: 9px; background: var(--bad); color: #1a0d0b; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
-.badge { font-size: var(--t-xs); font-weight: 600; padding: 1px 7px; border-radius: 9px; border: 1px solid currentColor; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
-.badge svg { width: 11px; height: 11px; }
+.badge { font-size: var(--t-xs); font-weight: 600; padding: 1px 7px; border-radius: 9px; border: 1px solid currentColor; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; overflow: hidden; }
+.badge svg { width: 11px; height: 11px; flex-shrink: 0; }
+.badge .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge .link-count, .item .m .badge:not(.l) { flex-shrink: 0; }
 .badge.g { color: color-mix(in srgb, var(--s-key) 62%, var(--fg)); } /* mixed toward the text color: readable on light themes too */
 .badge.l { color: var(--fg); border-color: var(--line); }
 .badge.o { color: var(--muted); border-color: var(--line); }
 .badge.u { color: var(--bad); }
+.badge.role-main, .badge.role-extra, .badge.role-chat { color: var(--muted); border-color: var(--line); }
+.rolebadges { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.opt > .badge, .opt > .rolebadges { flex-shrink: 0; }
 .tab .badge.u { margin-left: 4px; flex-shrink: 0; }
 .check { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--muted); flex-shrink: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .check.on { background: var(--accent); border-color: var(--accent); color: var(--tint); }
@@ -869,7 +874,7 @@ kbd { font: inherit; font-size: 10.5px; padding: 1px 5px; border: 1px solid var(
 .brow .ordin { width: 52px; height: 24px; flex-shrink: 0; padding: 0 4px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: inherit; font-size: var(--t-xs); text-align: right; font-variant-numeric: tabular-nums; }
 .item .ordb { flex-shrink: 0; min-width: 44px; height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font-size: var(--t-s); font-variant-numeric: tabular-nums; }
 .tokn { flex-shrink: 0; color: var(--muted); font-size: var(--t-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bksize { align-self: center; margin-left: auto; color: var(--muted); font-size: var(--t-xs); }
+.bksize { align-self: center; margin-left: auto; color: var(--muted); font-size: var(--t-xs); white-space: nowrap; flex-shrink: 0; }
 /* Drag to reorder (List order sort): a line where the entries will land. */
 .brow.dropbefore { box-shadow: 0 2px 0 var(--accent) inset; }
 .brow.dropafter { box-shadow: 0 -2px 0 var(--accent) inset; }
@@ -889,7 +894,9 @@ kbd { font: inherit; font-size: 10.5px; padding: 1px 5px; border: 1px solid var(
 .drow .c-name { display: flex; align-items: center; gap: 7px; }
 .drow .c-name svg { color: var(--muted); flex-shrink: 0; }
 .drow .c-name b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
-.drow .c-active { display: flex; gap: 4px; }
+.drow .c-active { display: flex; gap: 4px; min-width: 0; }
+.drow .c-active .badge { flex: 0 1 auto; min-width: 0; }
+.tile .tchips .badge { min-width: 0; }
 .drow .c-entries, .drow .c-edited { color: var(--muted); }
 
 /* Long lists: each row is its own layout/paint scope. Measured intermediate, not a substitute for retention.
@@ -1102,9 +1109,11 @@ select.pgc option { background: var(--tint); color: var(--fg); }
 .placeoffer svg { color: var(--accent); }
 [data-desk="1"] .vp { cursor: default; }
 [data-desk="1"] .vp .card { cursor: grab; }
-[data-desk="1"] .vp .card:not(.moment):not(.greet) { padding-left: 16px; }
-[data-desk="1"] .vp .card .grip:not(.gicon) { left: 7px; top: 10px; bottom: 10px; width: 3px; height: auto; transform: none; display: block; border-radius: 2px; background: var(--c); pointer-events: none; }
-[data-desk="1"] .vp .card .grip:not(.gicon) i { display: none; }
+/* A finger needs a grip even when the tablet uses the wide layout. */
+[data-desk="1"]:not([data-touch]) .vp .card:not(.moment):not(.greet) { padding-left: 16px; }
+[data-desk="1"]:not([data-touch]) .vp .card .grip:not(.gicon) { left: 7px; top: 10px; bottom: 10px; width: 3px; height: auto; transform: none; display: block; border-radius: 2px; background: var(--c); pointer-events: none; }
+[data-desk="1"]:not([data-touch]) .vp .card .grip:not(.gicon) i { display: none; }
+
 /* Right, middle or Space+drag moves the view (LAYOUT "Canvas: mouse"). */
 [data-desk="1"] .vp.spacepan, [data-desk="1"] .vp.spacepan .card { cursor: grab; }
 [data-desk="1"] .vp.panning, [data-desk="1"] .vp.panning * { cursor: grabbing !important; }

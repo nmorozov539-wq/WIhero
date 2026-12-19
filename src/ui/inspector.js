@@ -8,6 +8,7 @@ import { blockRegion, explainNode } from './explain-meta.js';
 import { ic } from './icons.js';
 import { FAMILY_COLOR } from './logic-text.js';
 import { storyParamNote, strategyColor } from './entry-page.js';
+import { attachBracketPairing } from './bracket-input.js';
 import { PARAM_LIST, paramValue, setParam } from './data.js';
 import { trackerEditor } from './tracker-ui.js';
 import {
@@ -218,6 +219,7 @@ export function renderInspector(box, x) {
             ta.value = e.content ?? '';
             ta.placeholder = 'What the AI reads when this entry fires';
             ta.setAttribute('aria-label', 'Content');
+            attachBracketPairing(ta);
             ta.addEventListener('input', () => x.setText(ta.value));
             ta.addEventListener('blur', () => x.textDone?.());
             body.append(ta);

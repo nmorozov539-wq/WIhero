@@ -14,6 +14,7 @@ import { explainNode } from './explain-meta.js';
 import { blockingUids } from './model-issues.js';
 import { mountPieceBar } from './piecebar.js';
 import { strategyColor } from './entry-page.js';
+import { keywordDrafts } from './keyword-drafts.js';
 
 /**
  * @param {object} A The app's context (destructured below): its state and DOM, the library and hooks, and the
@@ -275,7 +276,7 @@ export function createHeroShell(A) {
         if (H.explain) {
             if (H.active === 'canvas' && H.insp) { H.insp = null; render(); return true; }
             if (H.panel) { H.panel = false; render(); return true; }
-            if (typeof H.active === 'number') { closeHeroTab(H.active); return true; }
+            if (typeof H.active === 'number') { keywordDrafts.flush(); closeHeroTab(H.active); return true; }
             if (H.active === 'preview') {
                 if (H.pv?.page) H.pv.page = null;
                 else H.active = 'canvas';
@@ -296,7 +297,7 @@ export function createHeroShell(A) {
         if (H.active === 'canvas' && H.bar.armed) { H.bar.armed = null; render(); return true; }
         if (H.insp && H.active === 'canvas') { H.insp = null; render(); return true; }
         if (H.panel) { H.panel = false; render(); return true; }
-        if (typeof H.active === 'number') { closeHeroTab(H.active); return true; }
+        if (typeof H.active === 'number') { keywordDrafts.flush(); closeHeroTab(H.active); return true; }
         if (H.active === 'guide') { H.active = 'canvas'; render(); return true; }
         if (H.active === 'preview') {
             if (H.pv?.page) H.pv.page = null;

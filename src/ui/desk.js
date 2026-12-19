@@ -9,6 +9,7 @@ import {
     bookTokens, promptOrder, reorderEntries, setParam, setBookFolder, setFolder, strategyOf, titleOf, tokenGuess, tokensText,
 } from './data.js';
 import { paramGrid, strategyColor } from './entry-page.js';
+import { CURRENT_CHAT_KEY, currentChatEntries, linkBadge, roleBadge } from './book-links.js';
 import { createDebounced, SEARCH_LIMITS, searchCorpus } from './search.js';
 import { explainNode } from './explain-meta.js';
 import { perf } from './perf.js';
@@ -388,33 +389,39 @@ export function deskNormal(A) {
                 : k === 'edited' ? (library.edited?.(n) ?? 0) : k === 'active' ? (library.isGlobal(n) ? 2 : A.linkText(n) ? 1 : 0) : n.toLowerCase());
             return homeSort(list, s.key, s.dir, val);
         };
-        for (const [f, list] of groups) {
-            const key = `home:${f ?? ''}`;
+        const appendGroup = (f, list, key, label, shortcut = false, roles = null) => {
             const open = !S.collapsed.has(key);
             const target = table ?? body;
-            if (f !== null) {
-                const fh = btn(`dfolder${open ? ' open' : ''}`, html`${ic('right', 's')}<span></span><small></small>`, () => { open ? S.collapsed.add(key) : S.collapsed.delete(key); A.render(); });
-                fh.querySelector('span').textContent = f || 'Not in a folder';
-                if (!f && !list.length) fh.classList.add('dloose');
+            if (f !== null || label !== null) {
+                const fh = btn(`dfolder${open ? ' open' : ''}${shortcut ? ' chatfold' : ''}`, html`${ic('right', 's')}<span></span><small></small>`, () => { open ? S.collapsed.add(key) : S.collapsed.delete(key); A.render(); });
+                fh.querySelector('span').textContent = label ?? (f || 'Not in a folder');
+                if (!shortcut && !f && !list.length) fh.classList.add('dloose');
                 fh.querySelector('small').textContent = list.length;
                 fh.setAttribute('aria-expanded', String(open));
-                fh.dataset.folder = f ?? '';
+                if (shortcut) fh.dataset.chat = '1';
+                else fh.dataset.folder = f ?? '';
                 if (table) { const r = el('div', `drow dgroup${fh.classList.contains('dloose') ? ' dloose' : ''}`); r.append(fh); target.append(r); } else target.append(fh);
             }
-            if (!open) continue;
+            if (!open) return;
             if (table) {
                 const rowAt = perf.begin('rowMount');
-                for (const n of sorted(list)) target.append(bookRow(n, sel));
+                for (const n of sorted(list)) target.append(bookRow(n, sel, { shortcut, roles: roles?.get(n) ?? [] }));
                 perf.end(rowAt);
             } else {
                 const grid = el('div', 'dtiles');
                 const rowAt = perf.begin('rowMount');
-                for (const n of list) grid.append(bookTile(n, sel));
+                for (const n of list) grid.append(bookTile(n, sel, { shortcut, roles: roles?.get(n) ?? [] }));
                 perf.end(rowAt);
                 if (!list.length) grid.append(el('div', `dempty${f ? '' : ' dloose'}`, f ? 'Drag books here.' : 'Drop here to take it out of its folder.'));
                 target.append(grid);
             }
+        };
+        const chatEntries = currentChatEntries(library, A.ctx, shown);
+        if (chatEntries.length) {
+            const roles = new Map(chatEntries.map(e => [e.book, e.roles]));
+            appendGroup(null, chatEntries.map(e => e.book), CURRENT_CHAT_KEY, 'Current chat', true, roles);
         }
+        for (const [f, list] of groups) appendGroup(f, list, `home:${f ?? ''}`, f === null ? null : undefined);
         if (!names.length) v.append(el('div', 'empty-note', 'No books yet. Click New book to make the first one.'));
     }
     const clearSel = () => { S.select = null; S.selectOf = null; A.render(); };
@@ -443,7 +450,7 @@ export function deskNormal(A) {
             return node && v.contains(node) ? node.dataset.book : null;
         };
         const folderOf = e => {
-            const fh = e.target.closest('.dfolder');
+            const fh = e.target.closest('.dfolder:not([data-chat])');
             return fh && v.contains(fh) ? fh : null;
         };
         v.addEventListener('click', e => {
@@ -535,13 +542,17 @@ export function deskNormal(A) {
         c.setAttribute('aria-checked', String(on));
         return c;
     }
-    function statusChips(name) {
+    function statusChips(name, opts = {}) {
         const out = [];
+        if (library.unsaved?.(name)) { const u = el('span', 'badge u', 'Not saved'); u.title = 'Saving failed. Your edits are kept here; the next change tries again'; out.push(u); }
+        if (opts.shortcut) {
+            for (const role of opts.roles ?? []) out.push(roleBadge(role));
+            return out;
+        }
         const global = library.isGlobal(name);
         const lt = A.linkText(name);
-        if (library.unsaved?.(name)) { const u = el('span', 'badge u', 'Not saved'); u.title = 'Saving failed. Your edits are kept here; the next change tries again'; out.push(u); }
         if (global) out.push(el('span', 'badge g', 'Global'));
-        if (lt) { const l = el('span', 'badge l'); setIcon(l, 'chain', 's'); l.append(lt); out.push(l); }
+        if (lt) { const l = linkBadge(library.links(name)); if (l) out.push(l); }
         if (!global && !lt) { const o = el('span', 'badge o', 'Off'); o.title = 'No chat uses it. Open the book to use it in a chat or make it global'; out.push(o); }
         return out;
     }
@@ -553,16 +564,16 @@ export function deskNormal(A) {
         if (n === null) A.countInto(name, s);
         return s;
     }
-    function bookTile(name, sel) {
+    function bookTile(name, sel, opts = {}) {
         const on = !!sel?.has(name);
-        const t = el('div', `tile${on ? ' sel' : ''}`);
+        const t = el('div', `tile${on ? ' sel' : ''}${opts.shortcut ? ' shortcut' : ''}`);
         t.setAttribute('role', 'button');
         const top = el('div', 'tt');
         top.append(icNode('book', 's'));
         top.append(el('b', '', name));
         t.append(top);
         const chips = el('div', 'tchips');
-        chips.append(...statusChips(name));
+        chips.append(...statusChips(name, opts));
         t.append(chips);
         const m = el('div', 'tm');
         m.append(countSpan(name));
@@ -575,9 +586,9 @@ export function deskNormal(A) {
         perf.count('rowMounts');
         return t;
     }
-    function bookRow(name, sel) {
+    function bookRow(name, sel, opts = {}) {
         const on = !!sel?.has(name);
-        const r = el('div', `drow dbook${on ? ' sel' : ''}`);
+        const r = el('div', `drow dbook${on ? ' sel' : ''}${opts.shortcut ? ' shortcut' : ''}`);
         r.setAttribute('role', 'row');
         const c0 = el('span', 'c0');
         c0.append(check(on, () => toggleBook(name), `Select ${name}`));
@@ -585,7 +596,7 @@ export function deskNormal(A) {
         nm.append(icNode('book', 's'));
         nm.append(el('b', '', name));
         const act = el('span', 'c-active');
-        act.append(...statusChips(name));
+        act.append(...statusChips(name, opts));
         const n = el('span', 'c-entries');
         const summary = library.summary?.(name);
         const loaded = summary ? null : library.peek(name);
@@ -602,6 +613,7 @@ export function deskNormal(A) {
     }
     function bookMenu(name, at) {
         layer.sheet(null, sh => {
+            A.bookLinks?.appendCharacterOpen(sh, name);
             sh.append(layer.opt('Open', () => { layer.close(); openBook(name); }, { icon: 'tab' }));
             sh.append(layer.opt('New tab', () => { layer.close(); openBook(name, { background: true }); }, { val: 'Ctrl-click' }));
             const g = library.isGlobal(name);
@@ -609,7 +621,11 @@ export function deskNormal(A) {
             sh.append(el('div', 'div'));
             sh.append(layer.opt('Rename', () => A.renameBook(name), { icon: 'edit' }));
             sh.append(layer.opt('Move to folder', () => A.bookFolderSheet(f => { setBookFolder(settings, name, f); save(); A.render(); }), { icon: 'move', val: bookFolderOf(settings, name) || 'No folder' }));
-            sh.append(layer.opt('Export', () => { layer.close(); library.exportBook(name); layer.toast(`${name}.json exported`); }, { icon: 'code' }));
+            sh.append(layer.opt('Export', async () => {
+                layer.close();
+                try { if (await library.exportBook(name) !== false) layer.toast(`${name}.json exported`); }
+                catch (e) { layer.toast(`Could not export ${name}: ${e?.message || 'export failed'}`); }
+            }, { icon: 'code' }));
             sh.append(layer.opt('Snapshots', () => A.snapshotsSheet(name), { icon: 'snap', val: '›' }));
             sh.append(el('div', 'div'));
             sh.append(layer.opt('Delete', () => { layer.close(); A.deleteBooks([name]); }, { icon: 'trash', danger: true }));
@@ -753,7 +769,7 @@ export function deskNormal(A) {
             A.render();
         }, 'Active globally');
         g.setAttribute('aria-pressed', String(global));
-        const lk = btn('chip2 sm', html`${ic('chain', 's')}<span></span>`, e => linksMenu(book, e.currentTarget), 'Links');
+        const lk = btn('chip2 sm', html`${ic('chain', 's')}<span></span>`, e => A.bookLinks.linksSheet(book, e.currentTarget), 'Links');
         lk.querySelector('span').textContent = A.linkText(book) || 'Not linked';
         st.append(g, lk);
         head.append(st, el('div', 'blcount', `${plural(all.length, 'entry', 'entries')} · ${tokensText(bookTokens(all))}`));
@@ -1173,33 +1189,24 @@ export function deskNormal(A) {
 
     function bookPageMenu(p, book, at) {
         layer.sheet(null, sh => {
+            A.bookLinks?.appendCharacterOpen(sh, book);
             sh.append(layer.opt('Book settings', () => { layer.close(); p.pane = 'settings'; p.select = null; A.render(); }, { icon: 'gear' }));
             sh.append(el('div', 'div'));
             sh.append(layer.opt('New folder…', () => A.newEntryFolder(book), { icon: 'folder' }));
             sh.append(layer.opt('Rename', () => A.renameBook(book), { icon: 'edit' }));
             sh.append(layer.opt('Duplicate', () => { layer.close(); A.duplicateBook(book); }, { icon: 'copy' }));
             sh.append(layer.opt('Move to folder', () => A.bookFolderSheet(f => { setBookFolder(settings, book, f); save(); A.render(); }), { icon: 'move', val: bookFolderOf(settings, book) || 'No folder' }));
-            sh.append(layer.opt('Export', () => { layer.close(); library.exportBook(book); layer.toast(`${book}.json exported`); }, { icon: 'code' }));
+            sh.append(layer.opt('Export', async () => {
+                layer.close();
+                try { if (await library.exportBook(book) !== false) layer.toast(`${book}.json exported`); }
+                catch (e) { layer.toast(`Could not export ${book}: ${e?.message || 'export failed'}`); }
+            }, { icon: 'code' }));
             sh.append(layer.opt('Snapshots', () => A.snapshotsSheet(book), { icon: 'snap', val: '›' }));
             sh.append(el('div', 'div'));
             sh.append(layer.opt('Delete book', () => { layer.close(); A.deleteBooks([book]); }, { icon: 'trash', danger: true }));
         }, { at });
     }
-    function linksMenu(book, at) {
-        layer.sheet(null, sh => {
-            const links = library.links(book);
-            if (!links.length) sh.append(el('p', 'help', 'Not linked to any character or chat.'));
-            for (const l of links) {
-                sh.append(layer.opt(l.name, async () => {
-                    layer.close();
-                    try { await library.unlink(book, l); layer.toast(`Unlinked from ${l.name}`); } catch (e) { layer.toast(e.message); }
-                    A.render();
-                }, { val: 'Unlink', icon: l.kind === 'chat' ? 'entry' : 'user' }));
-            }
-            if (library.chatOpen() && library.chatBook() !== book) sh.append(layer.opt('Link to this chat', async () => { layer.close(); await library.linkChat(book); A.render(); }, { icon: 'plus' }));
-            if (A.canLinkCharacter?.(book)) sh.append(layer.opt('Link to the character', async () => { layer.close(); await A.linkCharacter(book); A.render(); }, { icon: 'user' }));
-        }, { at });
-    }
+
 
     /** Right-click or ⋯ on an entry row; with several selected, for all of them. */
     function entryMenu(p, book, uid, at, onPage = false) {
@@ -1341,6 +1348,7 @@ export function deskNormal(A) {
             box.append(r);
         }
         if (library.chatOpen() && library.chatBook() !== book) box.append(btn('linkish', html`${ic('plus', 's')} Link to this chat`, async () => { await library.linkChat(book); A.render(); }));
+        box.append(btn('linkish', html`${ic('plus', 's')} Link to a character…`, () => A.bookLinks.linksSheet(book)));
         box.append(el('div', 'plbl', 'New entry defaults'));
         box.append(el('p', 'help0', 'What new entries in this book start with.'));
         const defaults = bookSettings(settings, book).defaults ??= {};
@@ -1352,7 +1360,10 @@ export function deskNormal(A) {
         }, { value: q => paramValue(fake, q) }));
         const acts = el('div', 'bacts');
         acts.append(
-            btn('dbtn', html`${ic('code', 's')}<span>Export</span>`, () => { library.exportBook(book); layer.toast(`${book}.json exported`); }),
+            btn('dbtn', html`${ic('code', 's')}<span>Export</span>`, async () => {
+                try { if (await library.exportBook(book) !== false) layer.toast(`${book}.json exported`); }
+                catch (e) { layer.toast(`Could not export ${book}: ${e?.message || 'export failed'}`); }
+            }),
             btn('dbtn', html`${ic('snap', 's')}<span>Snapshots</span>`, () => A.snapshotsSheet(book)),
             btn('dbtn', html`${ic('copy', 's')}<span>Duplicate</span>`, () => A.duplicateBook(book)),
             btn('dbtn danger', html`${ic('trash', 's')}<span>Delete book</span>`, () => A.deleteBooks([book])),

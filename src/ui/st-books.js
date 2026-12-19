@@ -661,9 +661,10 @@ export function createLibrary({
         } finally { reserved.delete(target); }
     }
 
-    async function mergeCharacter(c, data) {
+    async function mergeCharacter(c, data, onSaved) {
         const r = await fetch('/api/characters/merge-attributes', { method: 'POST', headers: ctx().getRequestHeaders(), body: JSON.stringify({ avatar: c.avatar, data }) });
         if (!r.ok) throw new Error(`Couldn't update ${c.name}`);
+        onSaved?.();
         await ctx().getOneCharacter?.(c.avatar);
     }
 
@@ -687,6 +688,7 @@ export function createLibrary({
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+        return true;
     }
 
     // ---- global and links
@@ -746,38 +748,127 @@ export function createLibrary({
         const lore = WI.world_info?.charLore ?? [];
         const meta = ctx().chatMetadata;
         const pending = currentCharacterWorld();
+        const metaBook = meta?.[WI.METADATA_KEY] ?? null;
         if (!linksIndex || linksRefs.chars !== chars || linksRefs.lore !== lore || linksRefs.meta !== meta
             || linksRefs.charsLength !== chars.length || linksRefs.loreLength !== lore.length
+            || linksRefs.metaBook !== metaBook
             || linksRefs.pendingAvatar !== pending?.avatar || linksRefs.pendingWorld !== pending?.world) {
             linksIndex = buildLinks(chars, lore, meta, pending);
-            linksRefs = { chars, lore, meta, charsLength: chars.length, loreLength: lore.length,
+            linksRefs = { chars, lore, meta, charsLength: chars.length, loreLength: lore.length, metaBook,
                 pendingAvatar: pending?.avatar, pendingWorld: pending?.world };
         }
         return linksIndex.get(name) ?? noLinks;
     }
 
+    function characterMain(c) {
+        const pending = currentCharacterWorld();
+        return (pending?.avatar === c.avatar ? pending.world : c.data?.extensions?.world) ?? '';
+    }
+    const findCharacter = avatar => (ctx().characters ?? []).find(c => c?.avatar && c.avatar === avatar) ?? null;
+    const loreFor = file => (WI.world_info?.charLore ?? []).find(l => l.name === file) ?? null;
+    const isCurrentCharacter = c => !!(c?.avatar && ctx().characters?.[ctx().characterId]?.avatar === c.avatar);
+
+    async function setAuxWorlds(file, books) {
+        if (typeof WI.charSetAuxWorlds !== 'function') throw new Error('This SillyTavern cannot link extra books.');
+        const next = [...new Set((books ?? []).filter(b => typeof b === 'string' && b))];
+        // During character creation ST redirects this call to the unsaved character, regardless of file.
+        if (ctx().menuType === 'create') throw new Error('Finish creating the character before changing extra books.');
+        await WI.charSetAuxWorlds(file, next);
+    }
+
     async function unlink(name, link) {
-        if (link.kind === 'chat') {
-            delete ctx().chatMetadata[WI.METADATA_KEY];
-            globalThis.jQuery?.('.chat_lorebook_button').removeClass('world_set');
-            await ctx().saveMetadata();
-        } else if (link.kind === 'aux') {
-            const lore = (WI.world_info.charLore ?? []).find(l => l.name === link.file);
-            WI.charSetAuxWorlds(link.file, (lore?.extraBooks ?? []).filter(b => b !== name));
-        } else if (link.kind === 'char') {
-            const c = (ctx().characters ?? []).find(x => x.avatar === link.avatar);
-            if (!c) return;
-            const $ = globalThis.jQuery;
-            const current = ctx().characters[ctx().characterId]?.avatar === c.avatar;
-            await mergeCharacter(c, { extensions: { world: '' } });
-            if (current && $) { $('#character_world').val(''); WI.setWorldInfoButtonClass?.(undefined, false); }
+        try {
+            if (link.kind === 'chat') {
+                delete ctx().chatMetadata[WI.METADATA_KEY];
+                globalThis.jQuery?.('.chat_lorebook_button').removeClass('world_set');
+                await ctx().saveMetadata();
+            } else if (link.kind === 'aux') {
+                const lore = loreFor(link.file);
+                await setAuxWorlds(link.file, (lore?.extraBooks ?? []).filter(b => b !== name));
+            } else if (link.kind === 'char') {
+                const c = findCharacter(link.avatar);
+                if (!c) return;
+                const $ = globalThis.jQuery;
+                await mergeCharacter(c, { extensions: { world: '' } });
+                if (isCurrentCharacter(c) && $) { $('#character_world').val(''); WI.setWorldInfoButtonClass?.(undefined, false); }
+            }
+        } finally {
+            invalidateLinks();
+            onChange();
         }
-        invalidateLinks();
-        onChange();
     }
 
     const chatOpen = () => !!ctx().chatId || !!ctx().getCurrentChatId?.();
     const chatBook = () => ctx().chatMetadata?.[WI.METADATA_KEY] ?? null;
+
+    /**
+     * Makes `book` a character's main book, resolved fresh by avatar. When the character had a different main book,
+     * the previous main stays linked as an extra book by default (`keepPrevious`); this book is removed from that
+     * character's extra list so it is not linked twice. The character card goes through ST's merge endpoint, and the
+     * current character's World Info control follows it.
+     */
+    async function setCharacterMain(book, avatar, { keepPrevious = true, expectedMain } = {}) {
+        const c = findCharacter(avatar);
+        if (!c) throw new Error('That character is no longer available.');
+        const old = characterMain(c);
+        if (expectedMain !== undefined && expectedMain !== old) throw new Error('The main book changed. Choose the character again.');
+        if (old === book) return { changed: false, previous: old, kept: false };
+        const file = fileOf(c.avatar);
+        const before = [...new Set(loreFor(file)?.extraBooks ?? [])];
+        const nextSet = new Set(before);
+        nextSet.delete(book);
+        if (keepPrevious && old && old !== book) nextSet.add(old);
+        if (!keepPrevious && old) nextSet.delete(old);
+        const next = [...nextSet];
+        if (ctx().menuType === 'create' && (before.includes(book) || keepPrevious && old)) {
+            throw new Error('Finish creating the character before changing extra books.');
+        }
+        const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+        const $ = globalThis.jQuery;
+        let prepared = before;
+        let addedOldEarly = false;
+        let merged = false;
+        try {
+            // Put the previous main into the extras first when it is being kept, so a failed card update cannot
+            // silently drop it; the final cleanup removes this book from the extras once it is the main book.
+            if (keepPrevious && old && old !== book && !prepared.includes(old)) {
+                const early = [...prepared, old];
+                await setAuxWorlds(file, early);
+                prepared = early;
+                addedOldEarly = true;
+            }
+            // Once the server accepted the card, preserve the old book even if the refresh fails.
+            await mergeCharacter(c, { extensions: { world: book } }, () => { merged = true; });
+            if (isCurrentCharacter(c) && $) {
+                $('#character_world').val(book);
+                WI.setWorldInfoButtonClass?.(undefined, true);
+            }
+            if (!sameList(prepared, next)) await setAuxWorlds(file, next);
+            return { changed: true, previous: old, kept: keepPrevious && !!old && old !== book };
+        } catch (e) {
+            if (!merged && addedOldEarly) {
+                try { await setAuxWorlds(file, before); } catch { /* keep the earlier safe state */ }
+            }
+            throw e;
+        } finally {
+            invalidateLinks();
+            onChange();
+        }
+    }
+
+    /** Adds `book` to a character's extra books, resolved fresh by avatar. A main link is not duplicated as an extra. */
+    async function addCharacterExtra(book, avatar) {
+        const c = findCharacter(avatar);
+        if (!c) throw new Error('That character is no longer available.');
+        if (characterMain(c) === book) return { changed: false, role: 'main' };
+        const file = fileOf(c.avatar);
+        const before = [...new Set(loreFor(file)?.extraBooks ?? [])];
+        if (before.includes(book)) return { changed: false, role: 'extra' };
+        await setAuxWorlds(file, [...before, book]);
+        invalidateLinks();
+        onChange();
+        return { changed: true, role: 'extra' };
+    }
 
     async function linkChat(name) {
         ctx().chatMetadata[WI.METADATA_KEY] = name;
@@ -836,7 +927,7 @@ export function createLibrary({
         unsaved: name => unsavedSet.has(name),
         operationText, externalRevision: name => external.get(name) ?? 0,
         edited, names, get, peek, seen, change, bookVersion, get version() { return version; }, save, flush, onWorldInfoUpdated, nameProblem, create, replace, duplicate, remove, rename, busy, importFile,
-        exportBook, isGlobal, setGlobal, links, invalidateLinks, unlink, linkChat, chatOpen, chatBook, wiSettings, setWiSetting,
+        exportBook, isGlobal, setGlobal, links, invalidateLinks, unlink, linkChat, characterMain, setCharacterMain, addCharacterExtra, chatOpen, chatBook, wiSettings, setWiSetting,
         /** Home's count without loading the book (M2); null when there is no fresh summary and no copy to take one. */
         summary, invalidateSummary, stats,
         /** Releases derived data with the working copy; returns an unsubscribe function. */

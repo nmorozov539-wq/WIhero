@@ -5,6 +5,32 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
+        version: '0.49.1',
+        date: '2026-12-19',
+        groups: [
+            {
+                title: 'Home and books',
+                items: [
+                    'Home shows the current character’s main and extra books and the chat’s own book in a collapsible Current chat section.',
+                    'Tap ⋮ on a book to open a linked character’s chat. If several characters use the book, choose one by name or portrait.',
+                    'Long character names shorten to fit while the link icon and number of other links stay visible.',
+                    'Tap the link chip on a book to find a character and add the book as their main or extra book. Replacing a main book keeps the old one as an extra by default.',
+                    'Unused books show a short notice. The phone toggle now says Global or Not global.',
+                ],
+            },
+            {
+                title: 'Hero and editing',
+                items: [
+                    'Choose Export book from Hero’s book menu to download the current book.',
+                    'On tablets in landscape, drag a card by its six-dot grip. Drag elsewhere to pan the canvas.',
+                    'Android Back now saves primary and secondary keywords even when the keyboard is still open.',
+                    'In keywords and entry content, typing an opening bracket adds its partner or wraps selected text. This works with (), [] and {}.',
+                    'Type the closing bracket to skip over it, or press Backspace inside an empty pair to remove both brackets.',
+                ],
+            },
+        ],
+    },
+    {
         version: '0.49.0',
         date: '2026-11-28',
         groups: [

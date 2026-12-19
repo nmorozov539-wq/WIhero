@@ -13,6 +13,7 @@ import { ic, setIcon } from './icons.js';
 import { closedText, logicLines } from './logic-text.js';
 import { cachedClashes, keywordClashes } from './clashes.js';
 import { editParam, paramRow, renderEntryPage, strategyColor } from './entry-page.js';
+import { CURRENT_CHAT_KEY, ROLE_LABEL, currentChatEntries, paintLinkBadge } from './book-links.js';
 import { perf } from './perf.js';
 import { entryStatus } from '../engine/turn.js';
 import { isObject } from '../engine/util.js';
@@ -125,6 +126,17 @@ export function createNormal(A) {
                 update: h => h.replaceChildren(...selHead(names, 'books').childNodes),
             });
         } else items.push(homeHeadItem(tiles));
+        // Shortcuts for the open chat's main/extra character books and chat book, above the regular library so
+        // folders, sorting and selection still describe all books exactly as before.
+        const chatEntries = currentChatEntries(library, ctx, names);
+        if (chatEntries.length) {
+            const open = !S.collapsed.has(CURRENT_CHAT_KEY);
+            items.push(homeChatHeadItem(open, chatEntries.length));
+            if (open) {
+                const roles = new Map(chatEntries.map(e => [e.book, e.roles]));
+                homeBooks(items, chatEntries.map(e => e.book), tiles, 'chat', { shortcut: true, roles });
+            }
+        }
         items.push(noteItem('books-label', 'Books', 'section'));
         // A folder shows while it holds a book shown here, or nothing at all (a new folder, #40).
         const folders = Object.keys(settings.bookFolders).filter(f => !settings.bookFolders[f].length || settings.bookFolders[f].some(n => names.includes(n))).sort((a, b) => compareText(a, b));
@@ -143,26 +155,48 @@ export function createNormal(A) {
         perf.end(rowAt);
     }
 
+    /** A collapsible "Current chat" head, matching the folder heads' chevron and section style. */
+    function homeChatHeadItem(open, count) {
+        return {
+            key: 'chathead',
+            make() {
+                const s = el('div', 'section chathead');
+                s.append(btn('', html`${ic('right')}<span></span>`, () => {
+                    if (S.collapsed.has(CURRENT_CHAT_KEY)) S.collapsed.delete(CURRENT_CHAT_KEY);
+                    else S.collapsed.add(CURRENT_CHAT_KEY);
+                    render();
+                }));
+                return s;
+            },
+            update(s) {
+                const b = s.querySelector(':scope > button');
+                b.querySelector('span').textContent = `Current chat · ${count}`;
+                b.classList.toggle('open', open);
+                b.setAttribute('aria-expanded', String(open));
+            },
+        };
+    }
+
     /** Adds a list's rows, or one keyed tile grid for it. A different view type uses different keys, so it replaces. */
-    function homeBooks(items, list, tiles, scope) {
+    function homeBooks(items, list, tiles, scope, opts = {}) {
         if (!tiles) {
-            for (const n of list) items.push(bookRowItem(n));
+            for (const n of list) items.push(bookRowItem(n, { shortcut: opts.shortcut, roles: opts.roles?.get(n) ?? [] }));
             return;
         }
         if (!list.length) return;
         items.push({
             key: `tiles:${scope}`,
             make: () => el('div', 'ptiles'),
-            update: g => keyed(g, list.map(n => bookTileItem(n)), item => item.make()),
+            update: g => keyed(g, list.map(n => bookTileItem(n, { shortcut: opts.shortcut, roles: opts.roles?.get(n) ?? [] })), item => item.make()),
         });
     }
 
-    function bookRowItem(name) {
-        return { key: `row:${name}`, make: () => bookRow(name), update: it => updateBookRow(it, name) };
+    function bookRowItem(name, opts = {}) {
+        return { key: `${opts.shortcut ? 'chat:' : ''}row:${name}`, make: () => bookRow(name, opts), update: it => updateBookRow(it, name, opts) };
     }
 
-    function bookTileItem(name) {
-        return { key: `tile:${name}`, make: () => bookTile(name), update: t => updateBookTile(t, name) };
+    function bookTileItem(name, opts = {}) {
+        return { key: `${opts.shortcut ? 'chat:' : ''}tile:${name}`, make: () => bookTile(name, opts), update: t => updateBookTile(t, name, opts) };
     }
 
     /** Home's header: kept, with its title and the list/tiles button's icon and label updated in place. */
@@ -236,7 +270,7 @@ export function createNormal(A) {
     }
 
     /** Entry count and status badges, shared by a book's row and its tile. */
-    function bookMeta(name) {
+    function bookMeta(name, opts = {}) {
         const m = el('div', 'm');
         const summary = library.summary?.(name);
         // The summary answers without the book loaded; without one, a loaded copy can (the harness's stand-in
@@ -245,7 +279,7 @@ export function createNormal(A) {
         const count = el('span', '', summary ? `${summary.entries} entries` : data ? `${entriesShown(name, data).length} entries` : '…');
         if (!summary && !data) countInto(name, count);
         m.append(count);
-        updateBookMeta(m, name);
+        updateBookMeta(m, name, opts);
         return m;
     }
 
@@ -254,19 +288,24 @@ export function createNormal(A) {
      * is loaded here); until then `countInto` owns its text, so a draw cannot put "…" back over a count that just
      * arrived. A summary means Home never reads a book just for its count (M2).
      */
-    function updateBookMeta(m, name) {
+    function updateBookMeta(m, name, opts = {}) {
         const count = m.querySelector(':scope > span:not(.badge)');
         const summary = library.summary?.(name);
         const data = summary ? null : library.peek(name);
         if (summary) count.textContent = `${summary.entries} entries`;
         else if (data) count.textContent = `${entriesShown(name, data).length} entries`;
-        const global = library.isGlobal(name);
-        const lt = linkText(name);
         const want = [];
         if (library.unsaved?.(name)) want.push({ cls: 'u', text: 'Not saved', title: 'Saving failed. Your edits are kept here; the next change tries again' });
-        if (global) want.push({ cls: 'g', text: 'Global' });
-        if (lt) want.push({ cls: 'l', text: lt, icon: 'chain' });
-        if (!global && !lt) want.push({ cls: 'o', text: 'Off', title: 'No chat uses it. Open the book to use it in a chat or make it global' });
+        if (opts.shortcut) {
+            for (const role of opts.roles ?? []) want.push({ cls: `role-${role}`, text: ROLE_LABEL[role] ?? role });
+        } else {
+            const global = library.isGlobal(name);
+            const links = library.links(name);
+            const lt = linkText(name);
+            if (global) want.push({ cls: 'g', text: 'Global' });
+            if (lt) want.push({ cls: 'l', links });
+            if (!global && !lt) want.push({ cls: 'o', text: 'Off', title: 'No chat uses it. Open the book to use it in a chat or make it global' });
+        }
         const have = new Map();
         for (const n of [...m.querySelectorAll(':scope > .badge')]) {
             const cls = [...n.classList].find(c => c !== 'badge');
@@ -276,13 +315,12 @@ export function createNormal(A) {
         let at = count;
         for (const b of want) {
             let n = have.get(b.cls);
-            if (!n) {
-                n = el('span', `badge ${b.cls}`);
-                if (b.icon) { setIcon(n, b.icon, 's'); n.append(el('span')); }
+            if (!n) n = el('span', `badge ${b.cls}`);
+            if (b.links) paintLinkBadge(n, b.links);
+            else {
+                n.textContent = b.text;
+                if (b.title) n.title = b.title; else n.removeAttribute('title');
             }
-            if (b.icon) n.querySelector(':scope > span').textContent = b.text;
-            else n.textContent = b.text;
-            if (b.title) n.title = b.title; else n.removeAttribute('title');
             at.after(n);
             at = n;
         }
@@ -322,21 +360,22 @@ export function createNormal(A) {
         return picked;
     }
 
-    function bookRow(name) {
+    function bookRow(name, opts = {}) {
         const it = el('div', 'item');
+        if (opts.shortcut) it.classList.add('shortcut');
         const tx = el('div', 'txt');
-        tx.append(el('div', 't'), bookMeta(name));
+        tx.append(el('div', 't'), bookMeta(name, opts));
         it.append(el('div', 'ic'), tx);
         bookPress(it, name);
         perf.count('rowMounts');
         return it;
     }
 
-    function updateBookRow(it, name) {
+    function updateBookRow(it, name, opts = {}) {
         const picked = paintBookPress(it, name);
         paintBookIcon(it.querySelector(':scope > .ic'), picked);
         it.querySelector(':scope > .txt > .t').textContent = name;
-        updateBookMeta(it.querySelector(':scope > .txt > .m'), name);
+        updateBookMeta(it.querySelector(':scope > .txt > .m'), name, opts);
         let more = it.querySelector(':scope > .more');
         if (S.select) { more?.remove(); return; }
         if (!more) {
@@ -347,21 +386,22 @@ export function createNormal(A) {
     }
 
     /** Home's tile view on phones: two to a row, the name on up to two lines, then the count and badges. */
-    function bookTile(name) {
+    function bookTile(name, opts = {}) {
         const t = el('div', 'ptile');
+        if (opts.shortcut) t.classList.add('shortcut');
         const top = el('div', 'pt');
         top.append(el('div', 'ic'));
-        t.append(top, el('div', 't'), bookMeta(name));
+        t.append(top, el('div', 't'), bookMeta(name, opts));
         bookPress(t, name);
         perf.count('rowMounts');
         return t;
     }
 
-    function updateBookTile(t, name) {
+    function updateBookTile(t, name, opts = {}) {
         const picked = paintBookPress(t, name);
         paintBookIcon(t.querySelector(':scope > .pt > .ic'), picked);
         t.querySelector(':scope > .t').textContent = name;
-        updateBookMeta(t.querySelector(':scope > .m'), name);
+        updateBookMeta(t.querySelector(':scope > .m'), name, opts);
         const top = t.querySelector(':scope > .pt');
         let more = top.querySelector(':scope > .more');
         if (S.select) { more?.remove(); return; }
@@ -575,7 +615,7 @@ export function createNormal(A) {
             make() {
                 const chips = el('div', 'bkchips');
                 chips.append(
-                    btn('chip2', html`<i class="dot"></i><span>Global</span>`, toggleGlobal, 'Active globally'),
+                    btn('chip2', html`<i class="dot"></i><span>Not global</span>`, toggleGlobal, 'Active globally'),
                     btn('chip2', html`${ic('chain', 's')}<span></span>`, () => linksSheet(book), 'Links'),
                     el('span', 'bksize'),
                 );
@@ -585,6 +625,7 @@ export function createNormal(A) {
                 const global = library.isGlobal(book);
                 const g = chips.children[0];
                 const lk = chips.children[1];
+                g.querySelector('span').textContent = global ? 'Global' : 'Not global';
                 g.classList.toggle('on', global);
                 g.setAttribute('aria-pressed', String(global));
                 lk.querySelector('span').textContent = linkText(book) || 'Not linked';

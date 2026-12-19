@@ -16,6 +16,8 @@ import { createSearchCache } from './search.js';
 import { createPageMotion } from './page-motion.js';
 import { createDisposer } from './lifecycle.js';
 import { strategyColor } from './entry-page.js';
+import { keywordDrafts } from './keyword-drafts.js';
+import { createBookLinks } from './book-links.js';
 import { canvasBook, offCanvasMoments } from './canvas-graph.js';
 import { canvasElementSig, canvasElements } from './canvas-sig.js';
 import { canvasMemory } from './canvas.js';
@@ -114,6 +116,8 @@ export function createApp(deps) {
     link.rel = 'stylesheet';
     link.href = deps.cssUrl;
     const root = el('div', 'wih');
+    // Touch-capable wide screens keep the six-dot grips (CSS); a mouse-only desktop keeps its stripe.
+    root.toggleAttribute('data-touch', navigator.maxTouchPoints > 0 || !!window.matchMedia?.('(any-pointer: coarse)')?.matches);
     const tabbar = el('div', 'tabbar');
     const menuBtn = btn('iconbtn', ic('menu'), () => openMenu(), 'Menu');
     explainNode(menuBtn, 'shell.menu');
@@ -132,6 +136,7 @@ export function createApp(deps) {
     shadow.append(link, root);
     document.body.append(host);
     const layer = createLayer(layerBox, toastBox);
+    const bookLinks = createBookLinks({ ctx, library, layer, render: () => render(), hide: () => hide() });
     // Everything the editor owns outside its retained DOM: page-motion and window listeners, the theme and width
     // observers, and a pending focus/redraw timer. `destroy()` runs it once (A4); `hide()` stays non-destructive.
     const life = createDisposer();
@@ -145,6 +150,18 @@ export function createApp(deps) {
     function syncPaused() { root.toggleAttribute('data-paused', pageMotion.hidden() || host.hidden); }
     syncPaused();
     life.add(pageMotion.listen(() => onPageChange()));
+    // A page teardown or a phone switching apps runs before an input blurs: commit an unfinished keyword draft and
+    // make sure the library has a save queued for it.
+    const flushDrafts = () => {
+        if (destroyed) return;
+        if (keywordDrafts.flush()) library.flush?.()?.catch?.(() => {});
+    };
+    const onPageHide = () => flushDrafts();
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flushDrafts(); };
+    window.addEventListener('pagehide', onPageHide, true);
+    document.addEventListener('visibilitychange', onVisibility, true);
+    life.add(() => window.removeEventListener('pagehide', onPageHide, true));
+    life.add(() => document.removeEventListener('visibilitychange', onVisibility, true));
 
     // The tone is read once per theme change, not on every draw. The cache lives here so two apps never share it.
     let tone = null;
@@ -703,6 +720,7 @@ export function createApp(deps) {
 
     /** Leaving the current page: a new entry left completely empty is discarded. */
     function leave(p = page()) {
+        keywordDrafts.flush();
         if (p?.type !== 'entry' || !p.fresh) return;
         delete p.fresh;
         const e = library.peek(p.book)?.entries[p.uid];
@@ -871,19 +889,12 @@ export function createApp(deps) {
     }
 
     /**
-     * The Off hint (LAYOUT "Book page"): a book that is neither global nor linked reaches no chat, so its page says
-     * how to use it. Null when the book is used somewhere.
+     * The Off note (LAYOUT "Book page"): a book that is neither global nor linked reaches no chat. The book page's
+     * links chip and Global toggle hold the actions now, so this is only the quiet status line. Null when used.
      */
     function offHint(book) {
         if (library.isGlobal(book) || linkText(book)) return null;
-        const box = el('div', 'offhint');
-        box.append(el('b', '', 'Off'), el('span', '', 'No chat uses this book yet.'));
-        const acts = el('span', 'acts');
-        if (library.chatOpen()) acts.append(btn('linkish acc', 'Use it in this chat', async () => { await library.linkChat(book); layer.toast(`${book} is linked to this chat`); render(); }));
-        else acts.append(btn('linkish acc', 'Link it to a character…', () => linksSheet(book)));
-        acts.append(btn('linkish', 'Make it global', () => { library.setGlobal(book, true); layer.toast(`${book} is active everywhere`); render(); }));
-        box.append(acts);
-        return box;
+        return el('div', 'offhint', 'Nothing uses this one.');
     }
 
     /** Import (LAYOUT "Home"): a lorebook file through ST's own import, then the book opens in a tab. */
@@ -1101,9 +1112,20 @@ export function createApp(deps) {
         });
     }
 
+    /** Export book row shared by Hero's book menu and its desktop ☰ Book section. */
+    function exportBookItem(sh, book) {
+        sh.append(layer.opt('Export book', async () => {
+            layer.close();
+            try {
+                if (await library.exportBook(book) !== false) layer.toast(`${book}.json exported`);
+            } catch (e) { layer.toast(`Could not export ${book}: ${e?.message || 'export failed'}`); }
+        }, { icon: 'code', explain: { key: 'blocked.file', title: 'Export book', text: 'Downloads this book as a file.' } }));
+    }
+
     /** Hero's menu for the open book (the ⋮ by its name in the entry panel). */
     function heroBookMenu(book) {
         layer.sheet(book, sh => {
+            bookLinks.appendCharacterOpen(sh, book);
             switchRow(sh, 'Active globally', library.isGlobal(book), v => {
                 library.setGlobal(book, v);
                 render();
@@ -1118,6 +1140,7 @@ export function createApp(deps) {
                 if (unavailable.length) sh.append(layer.opt('Unavailable greeting rules', () => greetings().unavailable(book, data), { icon: 'chat', val: `${unavailable.length} ›`, explain: { key: 'menu.problems', title: 'Unavailable greeting rules', text: 'Shows stored greeting rules whose character or greeting is gone.' } }));
                 menus().checkRows(sh, book, data);
             }
+            exportBookItem(sh, book);
             sh.append(layer.opt('Snapshots', () => snapshotsSheet(book), { icon: 'snap', val: '›', explain: { key: 'menu.snapshots' } }));
             sh.append(el('div', 'div'));
             sh.append(layer.opt('Rename', () => renameBook(book), { icon: 'edit', explain: { key: 'book.rename', title: 'Rename' } }));
@@ -1244,6 +1267,7 @@ export function createApp(deps) {
                 layer.toast(v ? `${book} is active everywhere` : `${book} is no longer global`);
             }, { explain: { key: 'book.global', title: 'Active globally' } });
             sh.append(layer.opt('Linked to', () => linksSheet(book), { val: `${linkText(book) || 'Nothing'} ›`, explain: { key: 'menu.links' } }));
+            exportBookItem(sh, book);
             sh.append(layer.opt('Switch book', bookPicker, { val: `${book} ›`, explain: { key: 'menu.bookPicker' } }));
             const data = library.peek(book);
             if (data) {
@@ -1295,6 +1319,7 @@ export function createApp(deps) {
     let menusView = null;
     const menus = () => (menusView ??= createMenus({
         H, S, back, check, defaultsSheet, defaultsSummary, deleteBooks, deleteEntries, deskSettings, entryFolder, heroMenu, hiddenIn, inspect, layer, leave, library, main, modeButton, modelOf, newEntry, openIn, onCanvas: onHeroCanvas, page, render: () => render(), saveSettings, settings, showOnCanvas, snapshots, sortBy, tab, toggle, visibleNames,
+        bookLinks,
     }));
     function bookFolderSheet(...a) { return menus().bookFolderSheet(...a); }
     function checkCounts(...a) { return menus().checkCounts(...a); }
@@ -1347,7 +1372,7 @@ export function createApp(deps) {
     function tidyNow(...a) { return heroDesk().tidyNow(...a); }
 
     const deskN = deskNormal({
-        S, settings, library, layer, main, root, shadow,
+        S, settings, library, layer, main, root, shadow, ctx, bookLinks,
         saveSettings: () => saveSettings(),
         tab, page, leave, render, renderTabs, closeTab, hide, need, loadingNote, modelOf, entriesShown, hiddenIn, entryFolder,
         problemsOf, warningsOf, linkText, countInto, sortBy, visibleNames, deleteBooks, deleteEntries, newBook, importBook, offHint, wiSettingsSheet,
@@ -1380,6 +1405,7 @@ export function createApp(deps) {
      */
     function destroy() {
         if (destroyed) return;
+        keywordDrafts.flush();
         destroyed = true;
         if (!host.hidden) deps.onVisible?.(false);
         if (renderFrame) cancelAnimationFrame(renderFrame);

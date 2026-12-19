@@ -21,6 +21,7 @@ const COLOR_MODES = [['standard', 'Standard'], ['red-green', 'Red-green safe'], 
 export function createMenus(A) {
     const {
         H, S, back, check, defaultsSheet, defaultsSummary, deleteBooks, deleteEntries, deskSettings, entryFolder, heroMenu, hiddenIn, inspect, layer, leave, library, main, modeButton, modelOf, newEntry, openIn, onCanvas, page, render, saveSettings, settings, showOnCanvas, snapshots, sortBy, tab, toggle, visibleNames,
+        bookLinks,
     } = A;
 
     /** What Explain says about a canvas destination: only an already placed card is navigation. */
@@ -283,6 +284,7 @@ export function createMenus(A) {
 
     function bookMenu(book, { fromHome = false, fromPage = false } = {}) {
         layer.sheet(book, sh => {
+            bookLinks?.appendCharacterOpen(sh, book);
             if (fromPage) {
                 sh.append(layer.opt('List', () => layer.close(), { cur: true, icon: 'entry', sub: 'This page', explain: { key: 'nav.close', title: 'List', text: 'Closes this menu and stays on the entry page.' } }));
                 sh.append(el('div', 'div'));
@@ -293,7 +295,11 @@ export function createMenus(A) {
             sh.append(layer.opt('Rename', () => renameBook(book), { icon: 'edit', explain: { key: 'book.rename', title: 'Rename' } }));
             if (fromPage) sh.append(layer.opt('Duplicate', () => { layer.close(); duplicateBook(book); }, { icon: 'copy', explain: { key: 'book.duplicate', title: 'Duplicate' } }));
             sh.append(layer.opt('Move to folder', () => bookFolderSheet(f => { setBookFolder(settings, book, f); saveSettings(); render(); }), { icon: 'move', val: bookFolderOf(settings, book) || 'No folder', explain: { key: 'menu.folderPicker', title: 'Move to folder', text: 'Opens the folders books can sit in.' } }));
-            sh.append(layer.opt('Export', () => { layer.close(); library.exportBook(book); layer.toast(`${book}.json exported`); }, { icon: 'code', explain: { key: 'blocked.file', title: 'Export', text: 'Downloads this book as a file.' } }));
+            sh.append(layer.opt('Export', async () => {
+                layer.close();
+                try { if (await library.exportBook(book) !== false) layer.toast(`${book}.json exported`); }
+                catch (e) { layer.toast(`Could not export ${book}: ${e?.message || 'export failed'}`); }
+            }, { icon: 'code', explain: { key: 'blocked.file', title: 'Export', text: 'Downloads this book as a file.' } }));
             sh.append(layer.opt('Snapshots', () => snapshotsSheet(book), { icon: 'snap', val: '›', explain: { key: 'menu.snapshots' } }));
             sh.append(layer.opt('Delete', () => { layer.close(); deleteBooks([book]); }, { icon: 'trash', danger: true, explain: { key: 'book.delete', title: 'Delete' } }));
         });
@@ -477,21 +483,7 @@ export function createMenus(A) {
     }
 
     function linksSheet(book) {
-        layer.sheet('Linked to', sh => {
-            const links = library.links(book);
-            if (!links.length) sh.append(el('p', 'help', 'Not linked to any character or chat.'));
-            for (const l of links) {
-                sh.append(layer.opt(l.name, async () => {
-                    layer.close();
-                    try { await library.unlink(book, l); layer.toast(`Unlinked from ${l.name}`); } catch (e) { layer.toast(e.message); }
-                    render();
-                }, { val: 'Unlink', icon: l.kind === 'chat' ? 'entry' : 'user', sub: l.kind === 'char' ? 'Character\'s book' : l.kind === 'aux' ? 'Character\'s extra book' : undefined, explain: { key: 'blocked.command', title: l.name, text: 'Unlinks this book from that character or chat.' } }));
-            }
-            if (library.chatOpen() && library.chatBook() !== book) {
-                const other = library.chatBook();
-                sh.append(layer.opt('Link to this chat', async () => { layer.close(); await library.linkChat(book); render(); }, { icon: 'plus', sub: other ? `Instead of ${other}` : undefined, explain: { key: 'blocked.command', title: 'Link to this chat', text: 'Turns this book on for the open chat.' } }));
-            }
-        }, { help: 'Characters and chats that turn this book on. Unlinking is how you turn a linked book off.' });
+        bookLinks.linksSheet(book);
     }
 
     /** SillyTavern's World Info settings, all of them, in groups (they apply to every book). */

@@ -10,6 +10,8 @@ import { FAMILY_COLOR, logicSummary } from './logic-text.js';
 import { slotsOf, valueLine } from './tracker-ui.js';
 import { rawConfig as configOf } from '../engine/model.js';
 import { createTokenCounter } from './token-count.js';
+import { keywordDrafts } from './keyword-drafts.js';
+import { attachBracketPairing } from './bracket-input.js';
 
 const STRATEGY_COLOR = { keys: 'var(--s-key)', perm: 'var(--s-perm)', vec: 'var(--s-vec)', off: 'var(--s-off)' };
 export const strategyColor = e => STRATEGY_COLOR[strategyOf(e)];
@@ -444,6 +446,7 @@ export function renderEntryPage(main, o) {
         else o.change(x => { x.content = text; }, true);
         counter.feed(text, n => showCount(text, n));
     });
+    attachBracketPairing(content);
     explainNode(content, 'blocked.input', { title: version ? `Mask ${version.name}` : 'Content', text: 'Edits the entry text.' });
     content.addEventListener('blur', () => {
         const text = content.value;
@@ -541,14 +544,33 @@ function keyBox(list, placeholder, done, clash) {
         input.placeholder = placeholder;
         input.setAttribute('aria-label', placeholder);
         box.replaceWith(input);
+        attachBracketPairing(input);
         input.focus();
         let finished = false;
-        const finish = () => {
-            if (finished) return;
-            finished = true;
-            done(input.value.split(',').map(s => s.trim()).filter(Boolean));
+        let unregister = null;
+        let saved = [...list];
+        const parsed = () => input.value.split(',').map(s => s.trim()).filter(Boolean);
+        const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+        const commit = final => {
+            if (finished) return false;
+            const next = parsed();
+            const changed = !same(next, saved);
+            if (final) {
+                finished = true;
+                unregister?.();
+            }
+            if (!changed) return false;
+            saved = [...next];
+            done(next);
+            return true;
         };
-        input.addEventListener('blur', finish);
+        unregister = keywordDrafts.add(() => {
+            if (finished) return false;
+            if (!input.isConnected) { unregister?.(); return false; }
+            // A page hide can come back: commit without finalizing, keeping later edits editable.
+            return commit(false);
+        });
+        input.addEventListener('blur', () => commit(true));
         input.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); } });
     };
     box.addEventListener('click', edit);
@@ -624,10 +646,33 @@ export function keyChips(list, placeholder, done, clash) {
     input.placeholder = words.length ? '' : placeholder;
     input.setAttribute('aria-label', placeholder);
     explainNode(input, 'blocked.input', { title: placeholder, text: 'Edits the key words.' });
+    attachBracketPairing(input);
+    let unregisterDraft = null;
+    const syncDraft = () => {
+        if (input.value.trim()) {
+            if (!unregisterDraft) unregisterDraft = keywordDrafts.add(flushDraft);
+        } else {
+            unregisterDraft?.();
+            unregisterDraft = null;
+        }
+    };
+    const flushDraft = () => {
+        if (!input.value.trim()) { syncDraft(); return false; }
+        return commitInput();
+    };
     const commit = next => { words = next; done([...words]); draw(); };
     const add = text => {
         const fresh = String(text).split(',').map(x => x.trim()).filter(Boolean).filter(x => !words.includes(x));
-        if (fresh.length) commit([...words, ...fresh]);
+        if (!fresh.length) return false;
+        commit([...words, ...fresh]);
+        return true;
+    };
+    const commitInput = () => {
+        const text = input.value;
+        if (!text.trim()) { syncDraft(); return false; }
+        input.value = '';
+        syncDraft();
+        return add(text);
     };
     function draw() {
         for (const c of [...box.querySelectorAll('.kchip')]) c.remove();
@@ -646,23 +691,29 @@ export function keyChips(list, placeholder, done, clash) {
     input.addEventListener('keydown', ev => {
         if ((ev.key === 'Enter' || ev.key === ',' || (ev.key === 'Tab' && input.value.trim())) && !ev.isComposing) {
             ev.preventDefault();
-            add(input.value);
+            const text = input.value;
             input.value = '';
+            syncDraft();
+            add(text);
         } else if (ev.key === 'Backspace' && !input.value && words.length) {
             ev.preventDefault();
             const last = words.at(-1);
             commit(words.slice(0, -1));
             input.value = last;
+            syncDraft();
         }
     });
+    input.addEventListener('input', syncDraft);
     input.addEventListener('paste', ev => {
         const text = ev.clipboardData?.getData('text') ?? '';
         if (!text.includes(',')) return;
         ev.preventDefault();
-        add(input.value + text);
+        const next = input.value + text;
         input.value = '';
+        syncDraft();
+        add(next);
     });
-    input.addEventListener('blur', () => { if (input.value.trim()) { add(input.value); input.value = ''; } });
+    input.addEventListener('blur', () => { commitInput(); });
     box.addEventListener('click', ev => { if (ev.target === box) input.focus(); });
     box.append(input);
     draw();
