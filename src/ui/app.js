@@ -9,7 +9,7 @@ import { perf } from './perf.js';
 import { btn, html, createLayer, el, issueText, keyed } from './dom.js';
 import { ic } from './icons.js';
 import {
-    PARAM_LIST, addEntry, bookTokens, copyBookSettings, filterChoices, bookSettings, cardKey, configOf, deleteBookSettings, entriesOf, folderOf,
+    PARAM_LIST, addEntry, bookTokens, copyBookSettings, filterChoices, filterSupport, bookSettings, cardKey, configOf, deleteBookSettings, entriesOf, folderOf,
     SORT_NAMES, isBlank, removeEntry, reorderEntries, setFolder, setParam, titleOf,
 } from './data.js';
 import { createSearchCache } from './search.js';
@@ -99,12 +99,14 @@ export function createApp(deps) {
             searchCache.clear();
         }
     }
-    // The character filter's choices: ST's characters (by file name, as ST stores them) and tags.
+    // The character filter's choices: ST's characters (by file name, as ST stores them), tags and personas.
+    filterSupport.set(deps.characterFilterModern ? 'modern' : 'legacy');
     filterChoices.setProvider(() => {
         const c = ctx();
         const chars = (c.characters ?? []).filter(x => x?.avatar).map(x => ({ key: String(x.avatar).replace(/\.[^.]+$/, ''), name: x.name }));
         const tags = (c.tags ?? []).filter(t => t?.id !== undefined).map(t => ({ key: t.id, name: t.name }));
-        return { chars, tags };
+        const personas = Object.entries(c.powerUserSettings?.personas ?? {}).map(([key, name]) => ({ key, name: name || key }));
+        return { chars, tags, personas };
     });
 
     // ---------------------------------------------------------------- DOM
@@ -1074,6 +1076,7 @@ export function createApp(deps) {
     const preview = () => (previewView ??= createPreview({
         ctx, S, H, main, layer, library, settings, scan: deps.scan, render: () => render(), heroBook, need, loadingNote, linkable,
         buildBookModel, openHeroTab, showOnCanvas, inspect, onCanvas: onHeroCanvas, chatGreetings, greetingSelection,
+        personaAvatar: deps.personaAvatar,
     }));
     const renderPreviewTab = () => preview().renderPreviewTab();
     let heroPanelView = null;

@@ -275,6 +275,8 @@ input.kbox:focus { border-color: var(--accent); }
 .sheet.pop.notes { width: 440px; }
 .opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 6px 16px; text-align: left; font-size: var(--t-m); }
 .opt:hover { background: var(--raised); }
+.opt:disabled { opacity: .55; cursor: default; }
+.opt:disabled:hover { background: transparent; }
 .opt .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .opt .grow .lab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opt .grow small { color: var(--muted); font-size: var(--t-xs); line-height: 1.35; }

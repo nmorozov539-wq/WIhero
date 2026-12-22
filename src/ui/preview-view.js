@@ -2,8 +2,9 @@
 // engine on a pretend exchange. Moved out of app.js; it reaches the app only through the context given to it.
 import { el } from './dom.js';
 import { explainNode } from './explain-meta.js';
-import { cardKey, titleOf } from './data.js';
+import { cardKey, filterSupport, titleOf } from './data.js';
 import { openingGreeting } from '../chat-state.js';
+import { filterContextFromHost } from '../filters.js';
 import { runPreview } from './preview.js';
 import { renderPreviewPage } from './preview-page.js';
 import { strategyColor } from './entry-page.js';
@@ -13,7 +14,7 @@ import { strategyColor } from './entry-page.js';
  *   loadingNote, linkable, buildBookModel, openHeroTab, showOnCanvas, inspect, chatGreetings, greetingSelection }.
  */
 export function createPreview(A) {
-    const { ctx, S, H, main, layer, library, settings, scan, render, heroBook, need, loadingNote, linkable, buildBookModel, openHeroTab, showOnCanvas, inspect, onCanvas, chatGreetings, greetingSelection } = A;
+    const { ctx, S, H, main, layer, library, settings, scan, render, heroBook, need, loadingNote, linkable, buildBookModel, openHeroTab, showOnCanvas, inspect, onCanvas, chatGreetings, greetingSelection, personaAvatar } = A;
 
     /** Where Preview can start from (BUILD_SPEC 15.5): the open chat, Fresh start, and each greeting of its character. */
     function previewSeeds() {
@@ -68,9 +69,13 @@ export function createPreview(A) {
         const entries = shown.map(e => ({ ...e, world: book }));
         const model = buildBookModel(entries, { activeAvatar: seed.avatar ?? null });
         const g = scan?.globals?.() ?? {};
+        const persona = typeof personaAvatar === 'function' ? personaAvatar() : undefined;
+        const filterContext = filterContextFromHost(ctx(), { avatar: seed.avatar ?? null, persona });
+        const filterHost = filterSupport.get() === 'modern' ? 'modern' : 'legacy';
         const run = runPreview({
             entries, model, base: seed.base, greeting: seed.greeting, renamed: settings.renamed ?? {},
             user: H.pv.user, reply: H.pv.reply, globals: { ...g, parseRegexFromString: scan?.parseRegexFromString },
+            filterContext, filterHost,
         });
         const byStKey = new Map(shown.map(e => [`${book}.${e.uid}`, e]));
         renderPreviewPage(main, {

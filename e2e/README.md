@@ -1,5 +1,20 @@
 # End-to-end tests
 
+## Library and editing checks
+
+These use synthetic books and mocked host calls in a local browser. With Playwright installed, run each script with Chrome.
+
+```sh
+CHROMIUM=/usr/bin/google-chrome-stable node e2e/wihero-0491.mjs
+CHROMIUM=/usr/bin/google-chrome-stable node e2e/wihero-0491-back.mjs
+```
+
+The first covers Current chat, character menus, linking, badges, Global, Hero export and wide touch gestures. The second covers Back, unfinished keywords and bracket pairing. Hardware keyboards, physical rotation and live character saves need separate device or host checks.
+
+## Other suites
+
+Use disposable data for checks that open SillyTavern and modify books or chats.
+
 `n1.mjs` plays a chat in a real SillyTavern 1.19.0 or 1.19.1 with a mock model and checks what reaches the prompt and the saved snapshots (BUILD_SPEC 13, N1): a chain advancing, a swipe and a delete rewinding it, a rider riding with its host, a lock in the user message opening in the same reply, a hold, a mask with a macro, the off switch, an old-build book, and a card round trip.
 
 `n2.mjs` checks the editor at 390px wide (BUILD_SPEC 13, N2): the World Info button opening WI Hero, a book made, filled and organized without ST's editor (entries, condition, strategy, parameters, folders through selection, grouping, the on/off switch, Duplicate, Delete with Undo), search, a snapshot taken and restored with Undo and the "As imported" copy, problem badges, the color modes and content font, Global and Rename, Back and Escape, hiding and showing, deleting a book with Undo, four themes (screenshots in `e2e/log/`), "More settings" and a reload starting on Home. It makes and deletes the books "N2 Test" and "N2 Shelf".
@@ -18,7 +33,9 @@
 
 `n8.mjs` checks Moments at 390px wide (CONCEPTS 3.13): on a new global book "N8 Test", the Moment chip makes one on empty canvas (named, its phrases and who says it set in its inspector, stored off with no content) and one dropped on an entry (which it opens); Make it a Moment turns a lock into one, linked in the same row; the panel's Moments group lists them and the entry list, Normal mode and search leave them out; explain mode on a phone ("?", then a tap on a Moment card shows its tooltip, whose More opens the Guide at Moment) and an inspector row's "?"; and in a real chat a Moment said in the user message opens its entry in the reply to it, while sending nothing itself. It deletes "N8 Test" at the end.
 
-`n9.mjs` checks Trackers (docs/TRACKERS.md) on a new global book "N9 Trackers" in WI Hero's own mode, with the mock replying the lines it is given (POST `/next`): the instruction in the prompt, the start value until a value is written, the newest value from the next message with the old line stripped from the history, a swipe rewinding a value, a written block mask switching on and off and hidden in chat, the bubble's "Gold → 5 coins", `/wihero-set` and an edit of the latest reply, and at 390px the inspector's Tracker piece with the value and the syntax builder saving onto every slot. It deletes "N9 Trackers" at the end.
+`n9.mjs` checks Trackers (docs/mechanics/trackers.md) on a new global book "N9 Trackers" in WI Hero's own mode, with the mock replying the lines it is given (POST `/next`): the instruction in the prompt, the start value until a value is written, the newest value from the next message with the old line stripped from the history, a swipe rewinding a value, a written block mask switching on and off and hidden in chat, the bubble's "Gold → 5 coins", `/wihero-set` and an edit of the latest reply, and at 390px the inspector's Tracker piece with the value and the syntax builder saving onto every slot. It deletes "N9 Trackers" at the end.
+
+`st120.mjs` runs SillyTavern 1.20 host checks on a disposable profile with the mock model: a hold losing a tight-budget competition and returning later, riders rejected by budget, persona filters and inclusion groups finishing after their one request, and Once + Sticky expiry with expanded swipe tool-call history and a swipe. `filters-st.mjs` checks native 1.20 character/tag/persona filter evaluation and WI Hero's modern filter editing, disk persistence, unsupported/missing items, unrelated saves and reload after cache eviction. `legacy-catchup.mjs` is the ST 1.19.1 counterpart: against a disposable 1.19.1 host it checks that Catch up follows the legacy tag-intersection filter and ignores a modern filter array, matching native activation. Both clean up their own book; run them with the same `ST_URL` setup as n1. `filters.mjs` is the harness counterpart (no SillyTavern): modern and legacy filter editing, states, missing/unsupported items, Undo/Redo, duplication and Preview's limitation note at desktop and mobile widths.
 
 `n9-text.mjs` runs n9's prompt checks with SillyTavern's Text Completion API (generic OpenAI-compatible; the mock answers text-completion requests too), instruct mode off, or ChatML with `INSTRUCT=1`: the instruction, the start value then the newest value, old lines out of the history, a swipe, a hidden block mask, a continue keeping the message it continues, and no instruction for a quiet `/gen`. It makes and deletes "N9 Text Trackers".
 
@@ -101,7 +118,7 @@
 
 Run them against a throwaway SillyTavern, never your own: it changes the connection settings and the global lorebooks, and creates (then deletes) a character.
 
-1. A SillyTavern 1.19.0 or 1.19.1 with fresh data (default Seraphina character), with this repo linked as `data/default-user/extensions/st-wihero`.
+1. A SillyTavern 1.19.x or 1.20.x with fresh data (default Seraphina character), with this repo linked as `data/default-user/extensions/st-wihero`. The `st120.mjs` and `filters-st.mjs` checks target 1.20.1. On a fresh profile Seraphina's linked world can share the World Info budget; unlink it or use a profile without one when a probe asserts a tight budget.
 2. Copy `examples/WIHero-N1.json` and `examples/WIHero-Sample.json` to that SillyTavern's `data/default-user/worlds/`.
 3. Start it (`node server.js --port 8000`, or set `ST_URL`).
 4. `node e2e/mock.mjs &` (OpenAI-compatible mock on port 5001, logs prompts to `e2e/log/`).

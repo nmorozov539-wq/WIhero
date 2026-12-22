@@ -1,4 +1,4 @@
-// N2's in-ST checks (ROADMAP N2, BUILD_SPEC 13): at 390px wide, without ST's own editor, a book is made, filled
+// N2's in-ST checks (BUILD_SPEC 13): at 390px wide, without ST's own editor, a book is made, filled
 // and organized; a snapshot is taken and restored with Undo; problems show as badges; the color modes, Back and
 // hiding work; and it reads in more than one ST theme. Setup: see e2e/README.md.
 import assert from 'node:assert/strict';

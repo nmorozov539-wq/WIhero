@@ -1,4 +1,4 @@
-// N3's in-ST checks (ROADMAP N3, BUILD_SPEC 13): at 390px wide, the sample book draws on the Hero canvas; cards and
+// N3's in-ST checks (BUILD_SPEC 13): at 390px wide, the sample book draws on the Hero canvas; cards and
 // ports are dragged, a mask layer flipped, the camera moved, an entry placed from the panel, Tidy undone; chat state
 // matches the open chat; and positions, port sides, mask layers and the camera survive a reload. Setup: e2e/README.md.
 import assert from 'node:assert/strict';

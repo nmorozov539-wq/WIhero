@@ -14,6 +14,7 @@ import { isCounted, scanChat } from './generation.js';
 import { entryHash, scanLength, stickyHeld } from './timers.js';
 import { probeEntriesLoaded, probeScanDone } from './compat.js';
 import { findGap, resolveGap } from './catch-up.js';
+import { filterContextForTurn, missingContextText } from './filters.js';
 
 /** Where the entries sent with a reply are kept: message.extra.wiheroSent, and on its swipe (the chat bubble). */
 export const SENT_FIELD = 'wiheroSent';
@@ -74,6 +75,10 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
     let pending = null;
     /** Base content of the scan's copies whose content a mask replaced, so a later pass can restore it. */
     const baseContent = new WeakMap();
+    /** Riders already requested during one ST scan, keyed by the host's activated-entries Map (fresh per scan). */
+    const scanAttempts = new WeakMap();
+    /** Why the last Catch up wrote nothing (missing historical filter context), cleared on the next attempt. */
+    let gapProblem = null;
 
     const character = () => {
         const c = ctx();
@@ -111,17 +116,17 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         model = buildModel(entries, { greetingFp, activeAvatar: avatar });
     }
 
-    const sticky = type => {
+    const sticky = (type, intercepted = null) => {
         const timed = ctx().chatMetadata?.timedWorldInfo;
         if (!Object.keys(timed?.sticky ?? {}).length) return new Set(); // nothing held: no hash is needed
-        return new Set(stickyHeld(loaded, timed, scanLength(ctx().chat ?? [], type), hashOf).keys());
+        return new Set(stickyHeld(loaded, timed, scanLength(ctx().chat ?? [], type, intercepted), hashOf).keys());
     };
 
     // 6.1
     function onGenerationStarted(type, _options, dryRun) {
         if (dryRun) return;
         // An uncounted generation (quiet, impersonate) still gets the rules; it just never writes a snapshot.
-        pending = { type, uncounted: !isCounted(type), working: null, chat: null, sticky: new Set(), forced: new Set(), victims: new Map(), fired: [], sent: [], masks: new Map() };
+        pending = { type, uncounted: !isCounted(type), working: null, chat: null, messages: null, sticky: new Set(), forced: new Set(), victims: new Map(), fired: [], sent: [], masks: new Map() };
     }
 
     /**
@@ -156,7 +161,10 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
      * message objects: changed ones are replaced by copies, never edited. A continue keeps the message it continues.
      */
     function stripPrompt(list, type) {
-        if (!active() || !Array.isArray(list)) return;
+        if (!Array.isArray(list)) return;
+        // The same array ST turns into its World Info scan messages (after every interceptor has run).
+        if (pending && pending.type === type) pending.messages = list;
+        if (!active()) return;
         const books = [...(model.trackers?.values() ?? [])].filter(t => t.teach.on && t.reader);
         if (!books.length) return;
         for (let i = 0; i < list.length; i++) {
@@ -219,7 +227,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         const chat = scanChat(ctx().chat ?? [], pending?.type);
         const working = stateForScan(chat, model, stateOptions(chat));
         // ST skips timed effects on dry runs, and a dry run never has a pending turn.
-        const held = pending ? sticky(pending.type) : new Set();
+        const held = pending ? sticky(pending.type, pending.messages) : new Set();
         if (pending) Object.assign(pending, { working, chat, sticky: held });
         for (const list of Object.values(lore ?? {})) {
             if (!Array.isArray(list)) continue;
@@ -251,8 +259,18 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         const out = settleScan(model, working, { activated: [...map.keys()], byDropped, sticky: held, chat });
         for (const k of out.drop) map.delete(k);
         if (pending) { pending.victims = out.victims; pending.masks = out.masks; pending.text = out.text; }
-        // 4. Ride-along: force the riders in and ask ST for one more pass.
-        const riders = out.force.map(k => args.sortedEntries?.find?.(e => stKey(e) === k)).filter(e => e && !e.disable);
+        // 4. Ride-along: force each rider in at most once per scan, and ask ST for one more pass only when
+        // there is a genuinely new rider. ST still decides whether it activates (budget, filters, groups).
+        let attempts = scanAttempts.get(map);
+        if (!attempts) { attempts = new Set(); scanAttempts.set(map, attempts); }
+        const riders = [];
+        for (const k of out.force) {
+            if (attempts.has(k)) continue;
+            const entry = args.sortedEntries?.find?.(e => stKey(e) === k);
+            if (!entry || entry.disable) continue;
+            attempts.add(k);
+            riders.push(entry);
+        }
         if (riders.length) {
             for (const e of riders) forced.add(stKey(e));
             await ctx().eventSource.emit(ctx().eventTypes.WORLDINFO_FORCE_ACTIVATE, riders);
@@ -391,6 +409,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
      * @param {'catchUp' | 'keep' | 'fresh'} how
      */
     async function fixGap(how, current = () => true) {
+        gapProblem = null;
         const before = ctx();
         const chat = before.chat ?? [];
         const id = before.getCurrentChatId?.() ?? before.chatId;
@@ -401,7 +420,24 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         if (!current() || after.chat !== chat || chat.at(-1) !== last
             || (after.getCurrentChatId?.() ?? after.chatId) !== id
             || after.characterId !== characterId || after.groupId !== groupId) return 0;
-        const n = resolveGap(how, { chat, entries, model, options: stateOptions, globals: { ...st.globals(), parseRegexFromString: st.parseRegexFromString } });
+        const group = !!after.groupId;
+        const activeChar = group ? null : after.characters?.[after.characterId] ?? null;
+        const avatar = activeChar?.avatar ?? null;
+        const filterHost = st.characterFilterModern === false ? 'legacy' : 'modern';
+        const filterContextFor = (seen, j) => filterContextForTurn(after, chat, j, { avatar, group });
+        let unresolved = null;
+        const n = resolveGap(how, {
+            chat, entries, model, options: stateOptions,
+            globals: { ...st.globals(), parseRegexFromString: st.parseRegexFromString },
+            filterContextFor, filterHost,
+            onUnresolved: list => { unresolved = list[0] ?? null; },
+        });
+        if (unresolved) {
+            const names = unresolved.entries.map(e => `"${e.title}"`).join(', ');
+            const missing = [...new Set(unresolved.entries.flatMap(e => e.missing ?? []))];
+            gapProblem = `Couldn't catch up safely: ${names} need${unresolved.entries.length === 1 ? 's' : ''} ${missingContextText(missing)}, `
+                + `which can't be rebuilt for the skipped reply at message #${unresolved.index}. Nothing was changed; use Keep as is or Start from here.`;
+        }
         if (n) await ctx().saveChat();
         onChange();
         return n;
@@ -430,6 +466,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
     return {
         onGenerationStarted, onAfterCommands, onEntriesLoaded, onScanDone, onWorldInfoActivated, onMessageReceived, dropPending,
         reopenEntry, pickEntryMask, setSlotValue, values, onMessageEdited, stripPrompt, findNode, view, loadModel, gap, fixGap, active,
+        gapProblem: () => gapProblem,
         get model() { return model; },
         get pending() { return pending; },
         get loaded() { return loaded; },

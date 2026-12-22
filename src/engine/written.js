@@ -1,4 +1,4 @@
-// Trackers (docs/TRACKERS.md): text slots the model writes. A slot is an entry's main content or one of its masks;
+// Trackers (docs/mechanics/trackers.md): text slots the model writes. A slot is an entry's main content or one of its masks;
 // its text comes from the chat. This file reads the stored settings, compiles a book's syntax and reads messages.
 // Pure, no SillyTavern imports.
 import { isObject } from './util.js';

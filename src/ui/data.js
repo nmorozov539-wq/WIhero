@@ -3,6 +3,7 @@
 import { FIELD, normalize, rawConfig } from '../engine/model.js';
 import { slugify, uniqueId } from '../engine/util.js';
 import { writeConfig } from '../book.js';
+import { filterForWrite, filterText, isEmptyFilter } from '../filters.js';
 import { perf } from './perf.js';
 
 // ---------------------------------------------------------------- entries
@@ -133,13 +134,19 @@ const hasGroup = e => !!String(e.group ?? '').trim();
  * ({ chars: [{ key, name }], tags: [{ key, name }] }). Its result is cached until `invalidate()`, which the app
  * calls when a character or the chat changes. `get` stays plain, so tests can replace it.
  */
-const NO_CHOICES = () => ({ chars: [], tags: [] });
+const NO_CHOICES = () => ({ chars: [], tags: [], personas: [] });
 let choicesProvider = NO_CHOICES;
 let choices = null;
 export const filterChoices = {
     get: () => (choices ??= choicesProvider()),
     setProvider: fn => { choicesProvider = fn ?? NO_CHOICES; choices = null; },
     invalidate: () => { choices = null; },
+};
+/** Which character filter shape the host supports: 'legacy' (object) or 'modern' (typed items array). */
+let filterFormat = 'legacy';
+export const filterSupport = {
+    get: () => filterFormat,
+    set: value => { filterFormat = value === 'modern' ? 'modern' : 'legacy'; },
 };
 
 /**
@@ -193,7 +200,7 @@ export function paramValue(e, p) {
     const v = e[p.field];
     if (p.field === 'delayUntilRecursion') return v === true ? 1 : Number(v) || 0; // ST stores true for level 1
     if (p.type === 'multi') return Array.isArray(v) ? v : [];
-    if (p.type === 'chars') return v && ((v.names ?? []).length || (v.tags ?? []).length) ? v : null;
+    if (p.type === 'chars') return isEmptyFilter(v) ? null : v;
     return v === undefined || (v === null && p.def !== null) ? p.def : v;
 }
 
@@ -208,13 +215,10 @@ export function paramText(e, p) {
     return `${v}${p.unit ?? ''}`;
 }
 
-/** The character filter in words: "Any", "Only Seraphina, #fantasy", "All but Seraphina". */
+/** The character filter in words, for legacy objects and modern typed items. */
 export function charsText(v) {
-    if (!v) return 'Any';
-    const { chars, tags } = filterChoices.get();
-    const nameOf = (list, k) => list.find(x => String(x.key) === String(k))?.name ?? k;
-    const names = [...(v.names ?? []).map(n => nameOf(chars, n)), ...(v.tags ?? []).map(t => `#${nameOf(tags, t)}`)];
-    return `${v.isExclude ? 'All but' : 'Only'} ${names.join(', ')}`;
+    if (isEmptyFilter(v)) return 'Any';
+    return filterText(v, filterChoices.get());
 }
 
 export const paramChanged = (e, p) => !isDefault(e, p);
@@ -253,7 +257,12 @@ export function setParam(data, uid, p, value) {
         writeConfig(data, uid, Object.keys(config).filter(k => k !== 'id').length ? config : (config.id && rawConfig(e) ? config : null));
         return;
     }
-    if (p.type === 'chars') { e.characterFilter = value && ((value.names ?? []).length || (value.tags ?? []).length) ? { isExclude: !!value.isExclude, names: value.names ?? [], tags: value.tags ?? [] } : { isExclude: false, names: [], tags: [] }; return; }
+    if (p.type === 'chars') {
+        const next = filterForWrite(value, filterSupport.get() === 'modern', e.characterFilter);
+        // A legacy host editing a modern filter must not flatten it; leave the stored value untouched.
+        if (next !== null) e.characterFilter = next;
+        return;
+    }
     e[p.field] = value;
     if (p.field === 'probability') e.useProbability = true;
 }

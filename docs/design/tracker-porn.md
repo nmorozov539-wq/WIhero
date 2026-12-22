@@ -1,6 +1,6 @@
 # Trackers V2 — writable fields and conditions
 
-Design discussion, 2026-12-15. [TRACKERS.md](TRACKERS.md) describes the shipped system. V2 records the agreed direction, with proposals and open questions marked below. The examples illustrate writes in one possible book syntax.
+Design discussion, 2026-12-15. See [current tracker mechanics](../mechanics/trackers.md) for the shipped system. V2 records the agreed direction, with proposals and open questions marked below. The examples illustrate writes in one possible book syntax.
 
 ## Where the model writes
 
@@ -55,7 +55,9 @@ The exact prompt wording and delivery are deferred. Whether to send one message 
 
 ## When a field listens
 
-Today an open slot can receive a write even when its entry's keywords did not match. With teaching enabled, its instructions can reach the writer without the entry's biography. An entry waiting on its gate or closed does not listen. See [the shipped rules](TRACKERS.md).
+See [Logic V2](logic-v2.md#waiting-and-conditions) for the distinction between accepting a write, teaching the writer and letting other entries react while the owner is Waiting.
+
+Today an open slot can receive a write even when its entry's keywords did not match. With teaching enabled, its instructions can reach the writer without the entry's biography. An entry waiting on its gate or closed does not listen. See [the shipped rules](../mechanics/trackers.md).
 
 **Open for V2.** Decide which fields to teach and which writes to accept when an entry is open but absent from the prompt. Test a permanent inventory and a book with dozens of occasional characters. Keep those decisions separate from retaining a value on a swipe and reading it locally. A gate comparison should not have to inject the source entry.
 
@@ -102,7 +104,7 @@ A quest author asks the model to write the Outcome field when the quest conclude
 
 An `if Outcome = success` branch takes a write matching `success`. Its `else` takes every other nonempty written status, including one the author never anticipated. The author only has to name the success case. Omitting Outcome leaves the routes alone, even if the field already holds a value. An explicit empty write tells WI Hero to hold the route decision.
 
-The [switch rework](COOL_FEATURES.md#212-switches-and-the-rotating-pool) gives the author a commitment parameter. A switch can lock the route chosen by the first nonempty write or allow later nonempty writes to choose a different route. In both modes the field keeps its latest value for other uses. Gate memory still belongs to each requirement.
+The [switch rework](switches-v2.md) gives the author a commitment parameter. A switch can lock the route chosen by the first nonempty write or allow later nonempty writes to choose a different route. In both modes the field keeps its latest value for other uses. Gate memory still belongs to each requirement.
 
 ## Receiving a numeric write
 
@@ -119,7 +121,7 @@ Without a previous usable balance, rejection leaves the field unset. The aim is 
 
 ### Relative writes (proposal)
 
-After buying an apple, the writer reports a deduction of five. WI Hero applies it to 120 and stores 115. The model supplies the amount. The author need not define a purchase rule. Automated consequences are a [separate parked idea](COOL_FEATURES.md#5-parked).
+After buying an apple, the writer reports a deduction of five. WI Hero applies it to 120 and stores 115. The model supplies the amount. The author need not define a purchase rule. Automated consequences are a [separate parked idea](../COOL_FEATURES.md#explored).
 
 `[Gold: -5]` illustrates the ambiguity with setting a negative balance. Decide how to distinguish those operations, whether to allow both and what happens without a balance. Test two distinct purchases of five against processing one purchase twice.
 

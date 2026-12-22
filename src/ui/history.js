@@ -56,6 +56,8 @@ export function createHistory({ library, settings, saveSettings, held = () => fa
      * `ver` at the version before the run while `pending`, so a later look still takes the final state.
      */
     const books = new Map();
+    /** Books with a change currently running through withHistory's proxy (an onChange draw can run inside it). */
+    const inFlight = new Map();
     let ourVersion = null; // library.version right after a change we made or saw through change()
     // The current task: changes made before the next microtask checkpoint belong to one action.
     let tick = 0;
@@ -201,7 +203,7 @@ export function createHistory({ library, settings, saveSettings, held = () => fa
             : take(book, d);
         if (same(next, h.cur)) { h.ver = library.version; if (redraw) h.quiet = false; return; }
         const entriesMoved = next.entries !== h.cur.entries || next.original !== h.cur.original;
-        if (entriesMoved && !ours && library.version !== ourVersion) {
+        if (entriesMoved && !ours && !inFlight.has(book) && library.version !== ourVersion) {
             // Changed outside WI Hero: what was undoable no longer applies to this book.
             resetBook(book, d, ext);
             return;
@@ -273,6 +275,12 @@ export function createHistory({ library, settings, saveSettings, held = () => fa
             if (library.version !== h.ver) return;
             h.cur = takeSettings(h, book);
         },
+        /** Called around library.change: a draw inside change() is still our edit, not an outside save. */
+        begin(book) { inFlight.set(book, (inFlight.get(book) ?? 0) + 1); },
+        end(book) {
+            const n = (inFlight.get(book) ?? 1) - 1;
+            if (n) inFlight.set(book, n); else inFlight.delete(book);
+        },
         /** Called around library.change: the version after it counts as ours. */
         changed(book, quiet) { ourVersion = library.version; touch(book, { quiet, ours: true }); },
         undo: book => step(book, 'undo', 'redo'),
@@ -317,9 +325,14 @@ export function withHistory(library, history) {
             if (k === 'change') {
                 return (name, fn, opts = {}) => {
                     history.touch(name, { nextQuiet: !!opts.quiet });
-                    const out = t.change(name, fn, opts);
-                    history.changed(name, !!opts.quiet);
-                    return out;
+                    history.begin(name);
+                    try {
+                        const out = t.change(name, fn, opts);
+                        history.changed(name, !!opts.quiet);
+                        return out;
+                    } finally {
+                        history.end(name);
+                    }
                 };
             }
             if (k === 'rename') return async (from, to, ...rest) => { const out = await t.rename(from, to, ...rest); history.rename(from, out); return out; };

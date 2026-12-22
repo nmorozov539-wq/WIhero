@@ -1,9 +1,10 @@
 // Normal mode's views (LAYOUT "Normal mode"): Home, the book page with its bottom bar and selection, search, and
 // the entry page. Moved out of app.js; it reaches the app only through the context given to it.
 import {
-    MIXED, PARAM_LIST, bookFolderOf, bookSettings, cardKey, commonValue, compareText, configOf, groupEntries, idOf, paramSummary,
+    MIXED, PARAM_LIST, bookFolderOf, bookSettings, cardKey, commonValue, compareText, configOf, filterSupport, groupEntries, idOf, paramSummary,
     bookTokens, paramText, paramValue, promptOrder, rekeyEntry, tokenGuess, tokensText, setBookFolder, setFolder, setParam, strategyOf, titleOf,
 } from './data.js';
+import { bulkFilterProblem } from '../filters.js';
 import { createDebounced, SEARCH_LIMITS, searchCorpus } from './search.js';
 import { explainNode } from './explain-meta.js';
 import { bookEditor } from './pieces.js';
@@ -943,9 +944,23 @@ export function createNormal(A) {
             const list = uids.map(u => data.entries[u]).filter(Boolean);
             for (const p of PARAM_LIST) {
                 if (p.when && !list.every(p.when)) continue;
+                const problem = p.type === 'chars' ? bulkFilterProblem(list, filterSupport.get() === 'modern') : null;
+                if (problem) {
+                    sh.append(layer.opt(p.label, () => {}, { val: 'Unavailable', sub: problem, disabled: true }));
+                    continue;
+                }
                 const value = commonValue(list, p);
                 const text = value === MIXED ? 'Mixed' : paramText(list[0], p);
                 sh.append(layer.opt(p.label, () => editParam(layer, p, value === MIXED ? null : value, x => {
+                    const latest = library.peek(book);
+                    const latestList = uids.map(u => latest?.entries?.[u]).filter(Boolean);
+                    const problem = p.type === 'chars' ? bulkFilterProblem(latestList, filterSupport.get() === 'modern') : null;
+                    if (problem) {
+                        layer.close();
+                        layer.toast(`Not applied: ${problem}`);
+                        draw();
+                        return;
+                    }
                     library.change(book, d => { for (const u of uids) if (d.entries[u]) applyParam(book, d, u, p, x); });
                     draw();
                 }), { val: text }));

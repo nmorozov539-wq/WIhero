@@ -4,7 +4,7 @@
 // This page imports the editor eagerly on purpose: it is the fixture for editor behaviour, not for ST's launch
 // (e2e/desktop/boot.html with index.js is the L1 boot page). `wihero.ready` is already resolved for parity.
 //
-// `?perf=1` swaps that library for the disposable optimization profile (docs/archive/optimization-pass/PLAN.md, B0): 40
+// `?perf=1` swaps that library for the disposable optimization profile: 40
 // generated books, one 1,000-entry "Perf Big" book with a placed canvas, a 100 KB entry, and a long chat. It is not
 // saved anywhere but this page's localStorage, and e2e/perf-harness.mjs drives it. Without `perf` nothing changes.
 import { createLibrary } from '../../src/ui/st-books.js';
@@ -191,6 +191,19 @@ const HARNESS_CHARACTERS = perf ? [] : [{
 const ctx = () => (perf
     ? { chat: perfChatLog, characters: [], getTokenCountAsync: countTokens }
     : { chat: [], characters: HARNESS_CHARACTERS, getTokenCountAsync: null });
+// Character filter choices/context for the 1.20 editor checks (`?filter=v2`); kept out of the block above so
+// older scripts that patch that exact line still find it.
+const HARNESS_TAGS = [{ id: 'tag-fantasy', name: 'Fantasy' }, { id: 'tag-noir', name: 'Noir' }];
+const HARNESS_PERSONAS = { 'player.png': 'Player', 'other.png': 'Other' };
+const HARNESS_TAG_MAP = { 'Seraphina.png': ['tag-fantasy'], 'Bob.png': [] };
+const filterModern = params.get('filter') === 'v2';
+const editorCtx = () => ({
+    tags: HARNESS_TAGS,
+    tagMap: HARNESS_TAG_MAP,
+    powerUserSettings: { personas: HARNESS_PERSONAS },
+    chatMetadata: {},
+    ...ctx(),
+});
 
 await loadBooks();
 // Under `perf`, the seeded books get their real model and a state object the page test can change, so Hero's chat
@@ -233,10 +246,12 @@ if (params.has('saves')) {
     }), library);
 }
 app = createApp({
-    ctx, library, snapshots, hooks, settings, saveSettings, entryTemplate: TEMPLATE,
+    ctx: editorCtx, library, snapshots, hooks, settings, saveSettings, entryTemplate: TEMPLATE,
     cssUrl: new URL('../../src/ui/app.css', import.meta.url).href,
     openStEditor: () => {},
     onVisible: open => document.getElementById('wi-button').classList.toggle('lit', open),
+    characterFilterModern: filterModern,
+    personaAvatar: () => 'player.png',
 });
 document.getElementById('wi-button').addEventListener('click', () => app.toggle());
 globalThis.wihero = { app, ready: Promise.resolve(app), library, settings, perf: perfCounters, dispose: () => app?.destroy?.(), ...(harnessState ? { hooks } : {}) };

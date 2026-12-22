@@ -102,6 +102,79 @@ test('key words follow ST\'s matching: case, whole words, regex', () => {
     assert.deepEqual(keyHits({ key: ['red'] }, 'reddish', { matchWholeWords: true }), []);
 });
 
+test('Preview respects modern and legacy character filters when their context is available', () => {
+    const entries = [
+        { uid: 0, world: 'Book', comment: 'Alice only', constant: true, key: [], content: 'A',
+            characterFilter: [{ type: 'character', name: 'Alice', state: 'required' }] },
+        { uid: 1, world: 'Book', comment: 'Persona', constant: true, key: [], content: 'P',
+            characterFilter: [{ type: 'persona', name: 'player.png', state: 'required' }] },
+        { uid: 2, world: 'Book', comment: 'Not blue', constant: true, key: [], content: 'B',
+            characterFilter: [{ type: 'tag', name: 'blue-id', state: 'excluded' }] },
+        { uid: 3, world: 'Book', comment: 'Legacy Alice red', constant: true, key: [], content: 'L',
+            characterFilter: { isExclude: false, names: ['Alice'], tags: ['red-id'] } },
+    ];
+    const model = buildModel(entries);
+    const ctx = { character: 'Alice', tags: ['red-id'], persona: 'player.png' };
+    let r = runPreview({ entries, model, user: 'go', reply: 'ok', filterContext: ctx });
+    for (const uid of [0, 1, 2, 3]) assert.equal(r.results.get(`Book.${uid}`).status, 'fires', `uid ${uid}`);
+    assert.deepEqual(r.limitations, []);
+
+    r = runPreview({ entries, model, user: 'go', reply: 'ok', filterContext: { character: 'Bob', tags: ['red-id', 'blue-id'], persona: 'other.png' } });
+    assert.equal(r.results.get('Book.0').status, 'blocked');
+    assert.match(r.results.get('Book.0').why, /character filter doesn't match \(required item not matched\)/);
+    assert.equal(r.results.get('Book.1').status, 'blocked');
+    assert.equal(r.results.get('Book.2').status, 'blocked', 'excluded tag vetoes');
+    assert.match(r.results.get('Book.2').why, /excluded item matched/);
+    assert.equal(r.results.get('Book.3').status, 'blocked', 'legacy inclusive name and tag fail');
+
+    // With no tags known, the legacy tag rule and a modern tag rule cannot be checked accurately.
+    const unknownEntries = [
+        { uid: 0, world: 'Book', comment: 'Legacy tag', constant: true, key: [], content: 'L',
+            characterFilter: { isExclude: false, names: [], tags: ['red-id'] } },
+        { uid: 1, world: 'Book', comment: 'Modern tag', constant: true, key: [], content: 'M',
+            characterFilter: [{ type: 'tag', name: 'red-id', state: 'oneOf' }] },
+    ];
+    const unknownModel = buildModel(unknownEntries);
+    r = runPreview({ entries: unknownEntries, model: unknownModel, user: 'go', reply: 'ok', filterContext: { character: 'Alice' } });
+    assert.equal(r.results.get('Book.0').status, 'maybe');
+    assert.equal(r.results.get('Book.1').status, 'maybe');
+    assert.match(r.results.get('Book.1').why, /character tags is not known to Preview|character tags .* not known/);
+    assert.equal(r.limitations.length, 2);
+    assert.deepEqual(r.next.round, [], 'uncertain filters are not counted as fired');
+});
+
+test('Preview filters riders and holds too, not just keyword matches', () => {
+    const entries = [
+        { uid: 0, world: 'Book', comment: 'Host', key: ['tunnel'], content: 'H',
+            extensions: { wihero: { id: 'host' } } },
+        { uid: 1, world: 'Book', comment: 'Rider', key: [], content: 'R',
+            characterFilter: [{ type: 'persona', name: 'player.png', state: 'required' }],
+            extensions: { wihero: { id: 'rider', glue: { mode: 'ride', host: 'host' } } } },
+        { uid: 2, world: 'Book', comment: 'Held', key: [], content: 'W',
+            characterFilter: [{ type: 'character', name: 'Alice', state: 'required' }],
+            extensions: { wihero: { id: 'held', glue: { mode: 'hold' } } } },
+    ];
+    const model = buildModel(entries);
+    let r = runPreview({ entries, model, user: 'tunnel', reply: 'ok', filterContext: { character: 'Bob', persona: 'player.png' } });
+    assert.equal(r.results.get('Book.0').status, 'fires');
+    assert.equal(r.results.get('Book.1').status, 'fires', 'rider passes persona filter');
+    r = runPreview({ entries, model, user: 'tunnel', reply: 'ok', filterContext: { character: 'Bob' } });
+    assert.equal(r.results.get('Book.1').status, 'maybe', 'rider filter cannot be checked without persona');
+    assert.deepEqual(r.next.round, ['Book.0'], 'the unverifiable rider is not recorded as fired');
+    const held = { uid: 2, world: 'Book', comment: 'Held', key: [], content: 'W',
+        characterFilter: [{ type: 'character', name: 'Alice', state: 'excluded' }],
+        extensions: { wihero: { id: 'held', glue: { mode: 'hold' } } } };
+    const heldEntries = [entries[0], held];
+    const heldModel = buildModel(heldEntries);
+    const base = [{ is_user: true, mes: 'tunnel' }, { is_user: false, mes: 'ok', extra: { wihero: {
+        v: 2, at: 0, fired: {}, firstAt: {}, lastAt: {}, closed: {}, holding: { 'Book/held': { since: 0 } },
+        latches: {}, baseline: {}, masks: { closed: {}, pick: {} }, round: [], rolls: {}, written: {}, wrote: {}, byHand: {},
+    } } }];
+    r = runPreview({ entries: heldEntries, model: heldModel, base, user: 'quiet', reply: 'ok', filterContext: { character: 'Alice' } });
+    assert.equal(r.results.get('Book.2').status, 'blocked', 'an excluded hold does not force through its filter');
+    assert.equal(r.results.get('Book.2').why, 'its character filter doesn\'t match (excluded item matched)');
+});
+
 test('Preview and a chat played through the engine agree, turn by turn', () => {
     const turns = [['road', 'The road.'], ['mill and a bridge', 'A guard with a red beard.'], ['the cave, the fork', 'The left path.'], ['left and right, the bridge', 'ok'], ['wheel, the storm', 'ok'], ['tower', 'ok']];
     const sim = new Sim(entries());
@@ -118,4 +191,64 @@ test('Preview and a chat played through the engine agree, turn by turn', () => {
         assert.deepEqual(sorted(p.next), sorted(sim.chat.at(-1).extra.wihero), `the state after "${user}"`);
         base = [...base, { is_user: true, mes: user }, { is_user: false, mes: reply, extra: { wihero: p.next } }];
     }
+});
+
+test('Preview uses host-aware native filter evaluation, including unknown-type required items', () => {
+    const entries = [
+        { uid: 0, world: 'Book', comment: 'Future required', constant: true, key: [], content: 'F',
+            characterFilter: [{ type: 'future', name: 'X', state: 'required' }] },
+        { uid: 1, world: 'Book', comment: 'Newer', constant: true, key: [], content: 'N',
+            characterFilter: [{ type: 'character', name: 'Bob', state: 'required' }] },
+    ];
+    const model = buildModel(entries);
+    let r = runPreview({ entries, model, user: 'go', reply: 'ok', filterContext: { character: 'Alice', tags: [], persona: 'p.png' } });
+    assert.equal(r.results.get('Book.0').status, 'blocked', 'unknown type required blocks like the host');
+    assert.equal(r.results.get('Book.1').status, 'blocked');
+    r = runPreview({ entries, model, user: 'go', reply: 'ok', filterContext: { character: 'Alice' }, filterHost: 'legacy' });
+    assert.equal(r.results.get('Book.0').status, 'fires', '1.19 ignores modern arrays');
+    assert.equal(r.results.get('Book.1').status, 'fires');
+});
+
+test('Preview checks deterministic blocks before treating missing filter context as uncertain', () => {
+    const persona = [{ type: 'persona', name: 'p.png', state: 'required' }];
+    const entries = [
+        { uid: 0, world: 'Book', comment: 'Secondary', constant: false, key: ['hi'], selective: true, keysecondary: ['absent'],
+            content: 'S', characterFilter: persona },
+        { uid: 1, world: 'Book', comment: 'Disabled', constant: false, key: ['hi'], content: 'D', disable: true,
+            characterFilter: persona },
+        { uid: 2, world: 'Book', comment: 'Host', constant: false, key: ['hostword'], content: 'H',
+            extensions: { wihero: { id: 'host' } } },
+        { uid: 3, world: 'Book', comment: 'Rider', constant: false, key: ['hi'], content: 'R',
+            characterFilter: persona, extensions: { wihero: { id: 'rider', glue: { mode: 'ride', host: 'host' } } } },
+    ];
+    const model = buildModel(entries);
+    const r = runPreview({ entries, model, user: 'hi', reply: 'ok', filterContext: { character: 'Alice' } });
+    assert.equal(r.results.get('Book.0').status, 'blocked', 'missing secondary keyword is deterministic');
+    assert.match(r.results.get('Book.0').why, /secondary keywords aren't met/);
+    assert.equal(r.results.get('Book.1').why, 'the entry is turned off');
+    assert.equal(r.results.get('Book.3').status, 'blocked', 'host cannot fire, so the rider cannot either');
+    assert.match(r.results.get('Book.3').why, /only rides along with Host, and that doesn't fire/);
+    assert.deepEqual(r.limitations, [], 'none of these blocks depends on the missing persona');
+    assert.equal(r.counts.maybe, 0);
+
+    const consequential = [
+        { uid: 0, world: 'Book', comment: 'Needs persona', constant: false, key: ['hi'], content: 'P', characterFilter: persona },
+    ];
+    const cm = buildModel(consequential);
+    const maybe = runPreview({ entries: consequential, model: cm, user: 'hi', reply: 'ok', filterContext: { character: 'Alice' } });
+    assert.equal(maybe.results.get('Book.0').status, 'maybe');
+    assert.equal(maybe.limitations.length, 1, 'a potentially activating entry still reports the missing persona');
+});
+
+test('Preview evaluates legacy objects by the host filter format', () => {
+    const entries = [
+        { uid: 0, world: 'Book', comment: 'Legacy tags', constant: true, key: [], content: 'L',
+            characterFilter: { isExclude: false, names: ['Alice'], tags: ['red', 'blue'] } },
+    ];
+    const model = buildModel(entries);
+    const context = { character: 'Alice', tags: ['red'] };
+    let r = runPreview({ entries, model, user: 'go', reply: 'ok', filterContext: context, filterHost: 'legacy' });
+    assert.equal(r.results.get('Book.0').status, 'fires', '1.19 accepts one matching tag');
+    r = runPreview({ entries, model, user: 'go', reply: 'ok', filterContext: context, filterHost: 'modern' });
+    assert.equal(r.results.get('Book.0').status, 'blocked', '1.20 migration requires both tags');
 });

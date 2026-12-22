@@ -1,5 +1,7 @@
 # WI Hero — Build spec
 
+> Historical reference. For current guidance see the [working notes](../../README.md).
+
 The document the coding thread builds from. It sits on top of
 [CONCEPTS](CONCEPTS.md), [LAYOUT](LAYOUT.md) and [VISUAL](VISUAL.md) (what the
 product does, where things are, how it looks) and says **how** to build it, so
@@ -20,10 +22,10 @@ that building needs as few decisions as possible.
   open single-character chat's character, and Hero shows that character's
   greetings for editing.
 - Trackers (text the model writes) have their own spec,
-  [TRACKERS.md](../../TRACKERS.md), and the link engine has
+  [trackers.md](../../mechanics/trackers.md), and the link engine has
   [LINK_ENGINE.md](LINK_ENGINE.md).
 - Building followed N1–N6 (section 13); what came after is in
-  [ROADMAP.md](../history/ROADMAP.md).
+  the historical roadmap (see the [archive](../README.md)).
 
 ### Start here (for a coding thread)
 
@@ -39,7 +41,7 @@ Contents: [1 Decisions](#1-decisions) · [2 Data](#2-data-on-the-book) ·
 [5 Rows](#5-evaluating-a-row) · [6 One turn in ST](#6-one-turn-in-st) ·
 [7 Manual actions](#7-manual-actions) · [8 Editor and canvas memory](#8-editor-and-canvas-memory) ·
 [9 Code layout and tests](#9-code-layout-and-tests) · [10 Known limits](#10-known-limits) · [11 Snapshots](#11-snapshots-d21) ·
-[12 Screens](#12-screens) · [13 Build order](#13-build-order) · [14 Docs to update](#14-docs-to-update) ·
+[12 Screens](#12-screens) · [13 Build order](#13-build-order) · [14 Docs updated](#14-docs-updated) ·
 [15 Greetings](#15-greetings-d23) ·
 [17 Safety and the chat bubble](#17-safety-and-the-chat-bubble-n6)
 
@@ -762,7 +764,7 @@ testable.
 | **N6 Safety and the bubble** | Section 17: catch-up (D24), compatibility and health (D25), the chat bubble (D26). | Replies written with WI Hero off are caught up oldest first and land where always-on play would; an untested ST version is named; a missing thread stands the engine down to plain World Info; the bubble counts and names what reached the prompt. |
 
 After N6 came the phone rounds, the piece bar, the desktop layout, the UI
-audit's four phases (D27–D31) and everything since. [ROADMAP.md](../history/ROADMAP.md)
+audit's four phases (D27–D31) and everything since. The historical roadmap (see the [archive](../README.md))
 lists them with their PRs.
 
 ---
@@ -792,10 +794,7 @@ didn't contradict it:
 
 ## 15. Greetings (D23)
 
-Greetings are active (CONCEPTS 3.12, COOL_FEATURES 2.6 "Greetings"). This
-section is how they work. The product design is in
-[GREETINGS_DESIGN.md](../greetings/GREETINGS_DESIGN.md); implementation boundaries are in
-[GREETINGS_IMPLEMENTATION.md](../greetings/GREETINGS_IMPLEMENTATION.md).
+Greetings are active (CONCEPTS 3.12). See the [current greeting mechanics](../../mechanics/greetings.md).
 
 ### 15.1 What a greeting is
 

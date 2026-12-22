@@ -1,4 +1,4 @@
-// N5's in-ST checks (ROADMAP N5, BUILD_SPEC 13): at 390px wide, the Preview tab seeded from the open chat agrees
+// N5's in-ST checks (BUILD_SPEC 13): at 390px wide, the Preview tab seeded from the open chat agrees
 // with what the chat really fired, and every block reason of CONCEPTS 7 shows up for the sample book: waiting on
 // an entry, lock not armed, lock waiting, wait not run out, closed earlier, Closes when met, closed this turn by
 // another entry, wrong side, turned off, and the switch already picked. Setup: e2e/README.md.

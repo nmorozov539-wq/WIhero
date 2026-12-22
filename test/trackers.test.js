@@ -1,4 +1,4 @@
-// Trackers (docs/TRACKERS.md): text slots the model writes. Played through the engine with the stand-in scan.
+// Trackers (docs/mechanics/trackers.md): text slots the model writes. Played through the engine with the stand-in scan.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildModel } from '../src/engine/model.js';

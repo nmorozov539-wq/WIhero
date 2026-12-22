@@ -115,3 +115,33 @@ test('snapshot cleanup waits for a pending upload before deleting its file', asy
     release(); await upload; await cleanup;
     assert.deepEqual(removed, ['pending.json']);
 });
+
+test('snapshots keep modern character filters and unsupported items verbatim', async t => {
+    const filter = [
+        { type: 'persona', name: 'player.png', state: 'required' },
+        { type: 'tag', name: 'tag-id', state: 'excluded' },
+        { type: 'future', name: 'kept', state: 'oneOf', extra: { keep: true } },
+    ];
+    const files = new Map();
+    t.mock.method(globalThis, 'fetch', async (url, opts) => {
+        if (url.includes('/upload')) {
+            const body = JSON.parse(opts.body);
+            files.set(body.name, body.data);
+            return { ok: true, json: async () => ({ path: `user/files/${body.name}` }) };
+        }
+        const text = Buffer.from(files.get(url.split('/').pop()), 'base64').toString('utf8');
+        return { ok: true, json: async () => JSON.parse(text) };
+    });
+    const settings = { books: {} };
+    let restored = null;
+    const snapshots = createSnapshots({
+        ctx: () => ({ getRequestHeaders: () => ({}) }), settings, saveSettings: () => {},
+        library: {
+            get: async () => ({ entries: { 0: { uid: 0, characterFilter: structuredClone(filter) } } }),
+            replace: async (book, data) => { restored = data; return { entries: {} }; },
+        },
+    });
+    const snap = await snapshots.take('Book', 'modern');
+    await snapshots.restore('Book', snap);
+    assert.deepEqual(restored.entries[0].characterFilter, filter);
+});

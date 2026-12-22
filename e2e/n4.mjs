@@ -1,4 +1,4 @@
-// N4's in-ST checks (ROADMAP N4, BUILD_SPEC 13): at 390px wide, every piece of CONCEPTS 3 is added, edited and
+// N4's in-ST checks (BUILD_SPEC 13): at 390px wide, every piece of CONCEPTS 3 is added, edited and
 // removed from the inspector and lands in the book; ports and Problems open the inspector; mask text is written
 // through the entry page's chips; the open chat's character's greetings show; and Reopen works and rewinds. Setup: e2e/README.md.
 import assert from 'node:assert/strict';

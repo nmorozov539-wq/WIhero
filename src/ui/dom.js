@@ -284,9 +284,10 @@ export function createLayer(layer, toastBox) {
      * A sheet row: label (and a line under it), and its current value at the right. `explain` gives it explain-mode
      * metadata: { key, text, title, navigate, guide, long }. A row without it is set aside in explain mode.
      */
-    function opt(label, fn, { val, sub, cur, dot, icon, cls, danger, explain } = {}) {
+    function opt(label, fn, { val, sub, cur, dot, icon, cls, danger, explain, disabled } = {}) {
         const o = el('button', `opt${cur ? ' cur' : ''}${danger ? ' danger' : ''}${cls ? ` ${cls}` : ''}`);
         o.type = 'button';
+        if (disabled) { o.disabled = true; o.setAttribute('aria-disabled', 'true'); }
         if (dot) { const d = el('i', 'cdot'); d.style.background = dot; o.append(d); }
         if (icon) o.insertAdjacentHTML('beforeend', ic(icon));
         const g = el('span', 'grow');
@@ -294,7 +295,7 @@ export function createLayer(layer, toastBox) {
         if (sub) g.append(el('small', '', sub));
         o.append(g);
         if (val !== undefined && val !== null) o.append(el('span', 'val', val));
-        o.addEventListener('click', fn);
+        if (!disabled) o.addEventListener('click', fn);
         if (explain) explainNode(o, explain.key ?? 'nav.open', explain);
         return o;
     }

@@ -22,7 +22,8 @@ export function createCatchUpDialog({ ctx, hooks, refresh, fixGap }) {
         const text = `<h3>WI Hero was off for ${n} ${n === 1 ? 'reply' : 'replies'}</h3>`
             + `<p>Its story state is from ${g.from < 0 ? 'the start of this chat' : `message #${g.from}`}, so gates the story has passed may still be shut.</p>`
             + '<p><b>Catch up</b> replays the skipped replies one by one, oldest first, matching key words as Preview does. '
-            + '<b>Keep as is</b> carries the old state on. <b>Start from here</b> starts the story state again.</p>';
+            + '<b>Keep as is</b> carries the old state on. <b>Start from here</b> starts the story state again.</p>'
+            + '<p>Historical character and persona details come from the chat messages; character tags use the character\'s current tags.</p>';
         const c = ctx(), { POPUP_TYPE, POPUP_RESULT } = c;
         const popup = new c.Popup(text, POPUP_TYPE.TEXT, '', {
             okButton: 'Catch up', cancelButton: 'Not now',

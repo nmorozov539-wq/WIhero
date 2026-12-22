@@ -5,6 +5,7 @@
 // (src/compat.js) reports it and stands the engine down.
 import * as WIModule from '../../../../world-info.js';
 import * as Utils from '../../../../utils.js';
+import * as Personas from '../../../../personas.js';
 
 /** world-info.js as a namespace, for its live bindings (selected_world_info, world_info, settings). */
 export const WI = WIModule;
@@ -14,6 +15,15 @@ export const parseRegexFromString = (...args) => WIModule.parseRegexFromString(.
 export const newWorldInfoEntryTemplate = WIModule.newWorldInfoEntryTemplate;
 export const getStringHash = (...args) => Utils.getStringHash(...args);
 export const scan_state = WIModule.scan_state;
+/** The persona avatar ID the next generation scans with (personas.js keeps the live binding). */
+export const personaAvatar = () => Personas.user_avatar ?? '';
+/** Whether this host speaks the 1.20 typed character-filter format (world-info.js re-exports these only then). */
+export const characterFilterModern = WIModule.CHARACTER_FILTER_TYPES?.CHARACTER === 'character'
+    && WIModule.CHARACTER_FILTER_TYPES?.TAG === 'tag'
+    && WIModule.CHARACTER_FILTER_TYPES?.PERSONA === 'persona'
+    && WIModule.CHARACTER_FILTER_STATES?.ONE_OF === 'oneOf'
+    && WIModule.CHARACTER_FILTER_STATES?.REQUIRED === 'required'
+    && WIModule.CHARACTER_FILTER_STATES?.EXCLUDED === 'excluded';
 
 /** ST's World Info scan settings, read live (they change in ST's settings). */
 export const scanGlobals = () => ({

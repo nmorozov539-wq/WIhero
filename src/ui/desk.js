@@ -5,10 +5,11 @@
 import { btn, html, el, issueText, keyed, swEl } from './dom.js';
 import { ic, icNode, setIcon } from './icons.js';
 import {
-    MIXED, PARAM_LIST, bookFolderOf, bookSettings, commonValue, compareText, duplicateEntry, entriesOf, groupEntries, paramValue,
+    MIXED, PARAM_LIST, bookFolderOf, bookSettings, commonValue, compareText, duplicateEntry, entriesOf, filterSupport, groupEntries, paramValue,
     bookTokens, promptOrder, reorderEntries, setParam, setBookFolder, setFolder, strategyOf, titleOf, tokenGuess, tokensText,
 } from './data.js';
 import { paramGrid, strategyColor } from './entry-page.js';
+import { bulkFilterProblem } from '../filters.js';
 import { CURRENT_CHAT_KEY, currentChatEntries, linkBadge, roleBadge } from './book-links.js';
 import { createDebounced, SEARCH_LIMITS, searchCorpus } from './search.js';
 import { explainNode } from './explain-meta.js';
@@ -1305,13 +1306,32 @@ export function deskNormal(A) {
         box.append(el('h2', 'bh2', 'Edit together'));
         const valueOf = q => (draft.has(q.field) ? draft.get(q.field) : commonValue(list, q));
         box.append(paramGrid(list[0], (q, x) => { draft.set(q.field, x); A.render(); }, {
+            layer,
             value: q => { const x = valueOf(q); return x === MIXED ? null : x; },
             mixed: q => valueOf(q) === MIXED,
             changed: q => draft.has(q.field),
             when: q => !q.when || list.every(q.when),
+            unavailable: q => (q.type === 'chars' ? bulkFilterProblem(list, filterSupport.get() === 'modern') : null),
         }));
         const apply = btn('dbtn pri', `Apply to ${list.length} entries`, () => {
             const changes = [...draft.entries()];
+            // The draft may have been prepared before an outside change introduced protected filter data. Recheck
+            // every affected entry against the latest working copy before mutating any of them.
+            const latest = library.peek(book);
+            const latestList = uids.map(u => latest?.entries?.[u]).filter(Boolean);
+            let problem = null;
+            for (const [field] of changes) {
+                const q = PARAM_LIST.find(x => x.field === field);
+                if (q?.type !== 'chars') continue;
+                problem = bulkFilterProblem(latestList, filterSupport.get() === 'modern');
+                if (problem) break;
+            }
+            if (problem) {
+                draft.clear();
+                A.render();
+                layer.toast(`Not applied: ${problem}`);
+                return;
+            }
             library.change(book, d => { for (const u of uids) for (const [field, x] of changes) if (d.entries[u]) A.applyParam(book, d, u, PARAM_LIST.find(q => q.field === field), x); });
             draft.clear();
             layer.toast(`Applied to ${list.length} entries`);

@@ -14,9 +14,9 @@ point, and retire once it moves past.
 > To get ST's editor back, disable or uninstall WI Hero in ST's extension
 > manager (WI Hero's own Enabled switch only pauses the story logic).
 >
-> **It is not tested with other extensions,** and for now it is not expected to
-> work alongside ones that touch World Info. It has only been tested on
-> SillyTavern 1.19.0 and 1.19.1.
+> **Other World Info extensions can conflict with WI Hero.** Earlier tests
+> covered selected combinations on SillyTavern 1.19.0. WI Hero has also been
+> tested on SillyTavern 1.19.1 and 1.20.1.
 
 > [!CAUTION]
 > **WI Hero is in testing.** Expect bugs. Take a snapshot or export a book
@@ -54,14 +54,10 @@ share it.
 
 ## Development
 
-Run the tests with `node --test` (GitHub Actions runs them on every PR). The
-in-ST checks are in [e2e/](e2e/README.md),
-and the in-ST checks are in [e2e/](e2e/README.md). The live docs
-(planned work and trackers) are in [docs/](docs/README.md); the old spec set is
-archived under [docs/archive/spec/](docs/archive/spec/BUILD_SPEC.md).
-Every change goes through a PR to `main`. A PR with real updates (anything a
-person can see or use differently) sets `version` in `manifest.json` to
-`0.<PR number>.0`; a PR with only bug fixes keeps the current version.
+Run `node --test` for the Node suite. The [browser checks](e2e/README.md)
+include both a synthetic harness and tests against a disposable SillyTavern
+installation. See the [working notes](docs/README.md) for mechanics, designs
+and ideas, and [AGENTS.md](AGENTS.md) for development and release checks.
 
 ## License
 

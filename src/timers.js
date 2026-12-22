@@ -40,10 +40,13 @@ export function entryHash(entry, getStringHash) {
 }
 
 /**
- * How many messages ST's World Info scan sees: the non-system messages, minus the reply a swipe replaces
- * (script.js 4496–4499). Timed effects compare their start/end against this.
+ * How many messages ST's World Info scan sees. When the generation interceptor handed us ST's actual message
+ * list, its length already accounts for tool-call expansion and a swipe's replaced reply, so use it directly.
+ * Otherwise fall back to the visible estimate: non-system messages, minus the reply a swipe replaces.
+ * Timed effects compare their start/end against this.
  */
-export function scanLength(chat, type) {
+export function scanLength(chat, type, intercepted = null) {
+    if (Array.isArray(intercepted)) return intercepted.length;
     const length = (chat ?? []).filter(m => !m?.is_system).length;
     return type === 'swipe' ? Math.max(0, length - 1) : length;
 }

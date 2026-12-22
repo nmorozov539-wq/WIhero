@@ -4,8 +4,9 @@ import { btn, html, el, scrollToTop, swEl } from './dom.js';
 import { ic } from './icons.js';
 import { blockRegion, explainNode } from './explain-meta.js';
 import {
-    LOGIC, PARAMS, STRATEGY_HELP, filterChoices, paramChanged, STRATEGY_NAME, logicName, paramSummary, paramText, paramValue, setStrategy, strategyOf, tokenGuess,
+    LOGIC, PARAMS, STRATEGY_HELP, charsText, filterChoices, filterSupport, paramChanged, STRATEGY_NAME, logicName, paramSummary, paramText, paramValue, setStrategy, strategyOf, tokenGuess,
 } from './data.js';
+import { FILTER_STATE_TEXT, filterItemState, filterItemsOf, isSupportedFilterItem, nextFilterState, setFilterItemState } from '../filters.js';
 import { FAMILY_COLOR, logicSummary } from './logic-text.js';
 import { slotsOf, valueLine } from './tracker-ui.js';
 import { rawConfig as configOf } from '../engine/model.js';
@@ -87,26 +88,47 @@ export function editParam(layer, p, current, set) {
     }
 }
 
-/** The character filter: Only these or All but these, then characters and tags to pick. */
+/** The character filter: the host's supported shape (legacy object on 1.19, typed items on 1.20). */
 function editCharacters(layer, p, current, set) {
-    let v = { isExclude: !!current?.isExclude, names: [...(current?.names ?? [])], tags: [...(current?.tags ?? [])] };
-    const { chars, tags } = filterChoices.get();
+    if (filterSupport.get() === 'modern') { editModernCharacters(layer, p, current, set); return; }
+    if (Array.isArray(current) && current.length) { editNewerFilter(layer, p, current); return; }
+    editLegacyCharacters(layer, p, current, set);
+}
+
+/** The 1.19 editor: Only these or All but these, then characters and tags to pick. */
+function editLegacyCharacters(layer, p, current, set) {
+    let v = {
+        ...(current && typeof current === 'object' && !Array.isArray(current) ? structuredClone(current) : {}),
+        isExclude: !!current?.isExclude,
+        names: [...(current?.names ?? [])],
+        tags: [...(current?.tags ?? [])],
+    };
+    const { chars = [], tags = [] } = filterChoices.get();
     layer.sheet(p.label, sh => {
         const draw = () => {
             sh.querySelectorAll('.opt, .lbl').forEach(n => n.remove());
             const any = !v.names.length && !v.tags.length;
-            sh.append(layer.opt('Any character', () => { v = { isExclude: false, names: [], tags: [] }; set(null); draw(); }, { cur: any }));
-            sh.append(layer.opt('Only the ones picked', () => { v.isExclude = false; if (!any) set({ ...v }); draw(); }, { cur: !any && !v.isExclude }));
-            sh.append(layer.opt('All but the ones picked', () => { v.isExclude = true; if (!any) set({ ...v }); draw(); }, { cur: !any && v.isExclude }));
+            sh.append(layer.opt('Any character', () => { v = { ...v, isExclude: false, names: [], tags: [] }; set(null); draw(); }, { cur: any }));
+            sh.append(layer.opt('Only the ones picked', () => { v.isExclude = false; if (!any) set(structuredClone(v)); draw(); }, { cur: !any && !v.isExclude }));
+            sh.append(layer.opt('All but the ones picked', () => { v.isExclude = true; if (!any) set(structuredClone(v)); draw(); }, { cur: !any && v.isExclude }));
             const pick = (list, field, label, prefix) => {
-                if (!list.length) return;
+                const seen = new Set(list.map(c => String(c.key)));
+                const rows = list.map(c => ({ key: c.key, name: c.name ?? String(c.key), missing: false }));
+                for (const key of v[field]) {
+                    if (seen.has(String(key))) continue;
+                    seen.add(String(key));
+                    rows.push({ key, name: String(key), missing: true });
+                }
+                if (!rows.length) return;
                 sh.append(el('div', 'lbl', label));
-                for (const c of list) {
-                    sh.append(layer.opt(`${prefix}${c.name}`, () => {
-                        v[field] = v[field].includes(c.key) ? v[field].filter(x => x !== c.key) : [...v[field], c.key];
-                        set(v.names.length || v.tags.length ? { ...v } : null);
+                for (const c of rows) {
+                    const has = v[field].some(x => String(x) === String(c.key));
+                    sh.append(layer.opt(`${prefix}${c.name}${c.missing ? ' (missing)' : ''}`, () => {
+                        const key = c.key;
+                        v[field] = has ? v[field].filter(x => String(x) !== String(key)) : [...v[field], key];
+                        set(v.names.length || v.tags.length ? structuredClone(v) : null);
                         draw();
-                    }, { cur: v[field].includes(c.key) }));
+                    }, { cur: has }));
                 }
             };
             pick(chars, 'names', 'Characters', '');
@@ -114,6 +136,66 @@ function editCharacters(layer, p, current, set) {
         };
         draw();
     }, { help: 'Which characters this entry can fire for. Any character, unless some are picked.' });
+}
+
+/** A 1.20 character filter shown by a 1.19 host: read-only so its rules are never flattened. */
+function editNewerFilter(layer, p, current) {
+    layer.sheet(p.label, sh => {
+        sh.append(el('p', 'help dynhelp', `This entry has a newer SillyTavern filter (${charsText(current)}). This SillyTavern version can't edit it, so WI Hero leaves it unchanged.`));
+    }, { help: 'Characters, tags and personas with individual rules.' });
+}
+
+/** The 1.20 editor: characters, tags and personas, each with its own One of / Required / Excluded state. */
+function editModernCharacters(layer, p, current, set) {
+    let items = filterItemsOf(current);
+    const { chars = [], tags = [], personas = [] } = filterChoices.get();
+    const groups = [
+        { type: 'character', list: chars, label: 'Characters', prefix: '' },
+        { type: 'tag', list: tags, label: 'Tags', prefix: '#' },
+        { type: 'persona', list: personas, label: 'Personas', prefix: '' },
+    ];
+    const describeUnsupported = item => !item || typeof item !== 'object'
+        ? String(item)
+        : `${item.type ?? 'rule'} ${item.name ?? '?'}${item.state ? ` (${item.state})` : ''}`;
+    layer.sheet(p.label, sh => {
+        const draw = () => {
+            sh.querySelectorAll('.opt, .lbl, .dynhelp').forEach(n => n.remove());
+            const unsupported = items.filter(item => !isSupportedFilterItem(item));
+            if (!unsupported.length) {
+                sh.append(layer.opt('Any character', () => { items = []; set(null); draw(); }, { cur: !items.length }));
+            } else {
+                sh.append(el('p', 'help dynhelp', `Rules this editor can't change are kept: ${unsupported.map(describeUnsupported).join('; ')}.`));
+            }
+            for (const g of groups) {
+                const seen = new Set();
+                const rows = [];
+                for (const c of g.list) {
+                    const key = String(c.key);
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    rows.push({ key, name: c.name ?? key, missing: false });
+                }
+                for (const item of items) {
+                    if (!isSupportedFilterItem(item) || item.type !== g.type) continue;
+                    if (seen.has(item.name)) continue;
+                    seen.add(item.name);
+                    rows.push({ key: item.name, name: item.name, missing: true });
+                }
+                if (!rows.length) continue;
+                sh.append(el('div', 'lbl', g.label));
+                for (const row of rows) {
+                    const state = filterItemState(items, g.type, row.key);
+                    const next = nextFilterState(state);
+                    sh.append(layer.opt(`${g.prefix}${row.name}${row.missing ? ' (missing)' : ''}`, () => {
+                        items = setFilterItemState(items, g.type, row.key, next);
+                        set(items.length ? items : null);
+                        draw();
+                    }, { cur: state !== null, val: state ? FILTER_STATE_TEXT[state] : undefined, sub: row.missing ? 'not available now' : undefined }));
+                }
+            }
+        };
+        draw();
+    }, { help: 'Which characters, tags and personas this entry can fire for. Tap one to cycle: One of (any match) → Required (must match) → Excluded (rejects the entry) → off.' });
 }
 
 /**
@@ -724,8 +806,8 @@ export function keyChips(list, placeholder, done, clash) {
  * The parameters as real controls in two columns, grouped as on phones (desktop). Changed labels turn accent.
  * @param {object} e the entry (or what new entries start with)
  * @param {(p, value) => void} set
- * @param {{ value?: (p) => any, mixed?: (p) => boolean, changed?: (p) => boolean, when?: (p) => boolean, note?: (p) => string|null }} [o]
- *   `note` gives a warning line under a parameter (storyParamNote).
+ * @param {{ value?: (p) => any, mixed?: (p) => boolean, changed?: (p) => boolean, when?: (p) => boolean, note?: (p) => string|null, unavailable?: (p) => string|null }} [o]
+ *   `note` gives a warning line under a parameter (storyParamNote); `unavailable` disables a control and says why.
  */
 export function paramGrid(e, set, o = {}) {
     const valueOf = o.value ?? (p => paramValue(e, p));
@@ -743,7 +825,13 @@ export function paramGrid(e, set, o = {}) {
             const l = el('label', `pgl${changed ? ' ch' : ''}`, p.label);
             l.htmlFor = id;
             let c;
-            if ((p.type === 'multi' || p.type === 'chars') && o.layer) {
+            const unavailable = o.unavailable?.(p) ?? null;
+            if (unavailable) {
+                c = btn('pgc pgb', '', () => {});
+                c.disabled = true;
+                c.setAttribute('aria-disabled', 'true');
+                c.textContent = mixed ? 'Mixed' : paramText(e, p);
+            } else if ((p.type === 'multi' || p.type === 'chars') && o.layer) {
                 // Several values: a button with the current ones, opening the same sheet as on phones.
                 c = btn('pgc pgb', '', () => editParam(o.layer, p, value, x => set(p, x)));
                 c.textContent = mixed ? 'Mixed' : paramText(e, p);
@@ -786,7 +874,7 @@ export function paramGrid(e, set, o = {}) {
             }
             c.id = id;
             if (p.unit && p.type === 'int') { const u = el('span', 'pgu'); u.append(c, el('small', '', p.unit.trim())); g.append(l, u); } else g.append(l, c);
-            const note = o.note?.(p);
+            const note = o.note?.(p) ?? (unavailable || null);
             if (note) g.append(el('p', 'pnote', note));
         }
         wrap.append(g);

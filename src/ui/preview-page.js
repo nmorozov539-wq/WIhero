@@ -3,6 +3,7 @@
 import { btn, html, el } from './dom.js';
 import { ic } from './icons.js';
 import { explainNode, blockRegion } from './explain-meta.js';
+import { missingContextText } from '../filters.js';
 import { explain } from './preview.js';
 
 const FAMILY = { moment: 'var(--accent)', open: 'var(--p-open)', close: 'var(--p-close)', glue: 'var(--p-glue)', mask: 'var(--p-mask)', fire: 'var(--s-key)' };
@@ -51,6 +52,12 @@ export function renderPreviewPage(main, x) {
     const note = el('div', 'pnote');
     note.append('A pretend exchange checked against ', el('i', '', x.book), '. Nothing is saved. Tap a highlight to see why.');
     pg.append(note);
+    if (run.limitations?.length) {
+        const lim = el('div', 'pnote');
+        lim.textContent = `Some character filters can't be fully checked here: ${run.limitations
+            .map(l => `${l.title} needs ${missingContextText(l.missing)}`).join('; ')}. Those entries are shown as maybe.`;
+        pg.append(lim);
+    }
 
     const body = el('div', 'pbody');
     body.append(slot('user', x), slot('reply', x));
@@ -79,8 +86,8 @@ export function renderPreviewPage(main, x) {
 
     if (x.inTwo) return;
     const ft = el('div', 'pfoot');
-    const { fire, blocked, changes } = run.counts;
-    const report = btn('report', `Report: ${fire} fire, ${blocked} blocked, ${changes} change${changes === 1 ? '' : 's'}`, () => x.set({ page: 'report', edit: null }));
+    const { fire, blocked, maybe = 0, changes } = run.counts;
+    const report = btn('report', `Report: ${fire} fire, ${blocked} blocked${maybe ? `, ${maybe} maybe` : ''}, ${changes} change${changes === 1 ? '' : 's'}`, () => x.set({ page: 'report', edit: null }));
     explainNode(report, 'menu.report');
     ft.append(report);
     pg.append(ft);
@@ -177,8 +184,8 @@ function renderReport(pg, x) {
     const { run } = x;
     const head = el('div', 'en-top');
     if (x.desk) {
-        const { fire, blocked, changes } = run.counts;
-        head.append(el('h2', 'rtitle', 'Report'), el('span', 'rcount', `${fire} fire · ${blocked} blocked · ${changes} change${changes === 1 ? '' : 's'}`));
+        const { fire, blocked, maybe = 0, changes } = run.counts;
+        head.append(el('h2', 'rtitle', 'Report'), el('span', 'rcount', `${fire} fire · ${blocked} blocked${maybe ? ` · ${maybe} maybe` : ''} · ${changes} change${changes === 1 ? '' : 's'}`));
     } else {
         const back = btn('round', ic('back'), () => x.set({ page: null }), 'Back to the preview');
         explainNode(back, 'menu.reportBack', { title: 'Back to the preview' });
@@ -220,6 +227,7 @@ function renderReport(pg, x) {
     });
     section('Fires', rows('fires'));
     section('Blocked', rows('blocked'));
+    if (results.some(r => r.status === 'maybe')) section('Maybe', rows('maybe'));
     section('Would change', run.changes.map(c => ({ title: c.text, color: FAMILY[c.family] ?? 'var(--muted)', sub: c.when, there: x.onCanvas?.(c.stKey) !== false, open: () => (x.desk && x.jump ? x.jump(c.stKey) : explainSheet(x, c.stKey, { change: c })) })));
     pg.append(body);
 }

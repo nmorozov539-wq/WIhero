@@ -9,15 +9,21 @@ import { getStringHash } from '../src/engine/util.js';
 import { e } from './sim.js';
 import { createHealth } from '../src/compat.js';
 import { bubbleData } from '../src/bubble.js';
+import { initialState } from '../src/engine/state.js';
+import { entryHash } from '../src/timers.js';
 
 const scan_state = { NONE: 0, INITIAL: 1, RECURSION: 2, MIN_ACTIVATIONS: 3 };
 
 class FakeST {
-    constructor(entries, { character } = {}) {
+    constructor(entries, { character, characterFilterModern } = {}) {
         this.book = entries;
         this.chat = [{ is_user: false, mes: character?.first_mes ?? 'Hello.', name: 'Char' }];
         this.forced = new Map();
         this.prompts = [];
+        /** world.uid keys this stand-in host rejects even when forced (budget, filters, inclusion groups). */
+        this.reject = new Set();
+        this.forceEvents = [];
+        this.lastPasses = 0;
         this.character = character ?? { avatar: 'Char.png', first_mes: 'Hello.', data: { alternate_greetings: [] } };
         const context = {
             chat: this.chat,
@@ -31,7 +37,12 @@ class FakeST {
             saveChat: async () => {},
             setExtensionPrompt: (key, value, position, depth) => { this.extensionPrompt = { key, depth, position }; this.extensionText = value; },
             eventTypes: { WORLDINFO_FORCE_ACTIVATE: 'force' },
-            eventSource: { emit: async (type, list) => { if (type === 'force') for (const x of list) this.forced.set(`${x.world}.${x.uid}`, x); } },
+            eventSource: { emit: async (type, list) => {
+                if (type === 'force') {
+                    this.forceEvents.push(list.map(x => `${x.world}.${x.uid}`));
+                    for (const x of list) this.forced.set(`${x.world}.${x.uid}`, x);
+                }
+            } },
         };
         this.context = context;
         this.settings = { enabled: true };
@@ -45,6 +56,7 @@ class FakeST {
                 getStringHash,
                 parseRegexFromString: () => null,
                 scan_state,
+                ...(characterFilterModern === undefined ? {} : { characterFilterModern }),
                 globals: () => ({ depth: 2, caseSensitive: false, matchWholeWords: true }),
             },
         });
@@ -57,6 +69,8 @@ class FakeST {
     }
 
     async send(text, reply = 'Reply.', type = 'normal') {
+        this.forceEvents = [];
+        this.lastPasses = 0;
         await this.hooks.onGenerationStarted(type, {}, false);
         await this.hooks.onAfterCommands(type, {}, false);
         if (type === 'normal') this.chat.push({ is_user: true, mes: text, name: 'User' });
@@ -67,9 +81,10 @@ class FakeST {
         const text2 = this.chat.filter(m => !m.is_system).slice(-2).map(m => m.mes).join('\n').toLowerCase();
         let state = scan_state.INITIAL;
         for (let loop = 0; state !== scan_state.NONE && loop < 10; loop++) {
+            this.lastPasses++;
             for (const entry of sortedEntries) {
                 const k = `${entry.world}.${entry.uid}`;
-                if (map.has(k) || entry.disable) continue;
+                if (map.has(k) || entry.disable || this.reject.has(k)) continue;
                 if (this.forced.has(k)) map.set(k, this.forced.get(k));
                 else if (state !== scan_state.MIN_ACTIVATIONS && (entry.constant || entry.key.some(w => text2.includes(w.toLowerCase())))) map.set(k, entry);
             }
@@ -108,6 +123,108 @@ test('a rider comes in through the extra pass, only with its host', async () => 
     const st = new FakeST([e(0, 'tunnel', { id: 'tunnel' }), e(1, 'echo', { id: 'echo', glue: { mode: 'ride', host: 'tunnel' } })]);
     assert.deepEqual(await st.send('echo'), []);
     assert.deepEqual(await st.send('tunnel'), [0, 1]);
+    assert.equal(st.lastPasses, 2, 'the host, then one extra pass for the rider');
+});
+
+test('multiple riders all ride, and each is requested once', async () => {
+    const entries = [
+        e(0, 'tunnel', { id: 'tunnel' }),
+        e(1, 'echo', { id: 'echo', glue: { mode: 'ride', host: 'tunnel' } }),
+        e(2, 'light', { id: 'light', glue: { mode: 'ride', host: 'tunnel' } }),
+    ];
+    const st = new FakeST(entries);
+    assert.deepEqual(await st.send('tunnel'), [0, 1, 2]);
+    assert.equal(st.lastPasses, 2);
+    assert.deepEqual(st.forceEvents, [['Book.1', 'Book.2']]);
+});
+
+test('a rejected rider is requested once, does not loop, is not recorded as fired, and can ride later', async () => {
+    const entries = [
+        e(0, 'tunnel', { id: 'tunnel' }),
+        e(1, 'echo', { id: 'echo', glue: { mode: 'ride', host: 'tunnel' } }),
+    ];
+    const st = new FakeST(entries);
+    st.reject.add('Book.1'); // host rejects it (budget, persona filter or a winning group)
+    assert.deepEqual(await st.send('tunnel'), [0]);
+    assert.equal(st.lastPasses, 2, 'one host pass and one rider request, then the host ends the scan');
+    assert.deepEqual(st.forceEvents, [['Book.1']], 'the rejected rider was requested exactly once');
+    assert.equal(st.state.fired['Book/echo'], undefined, 'rejected riders are not recorded as fired');
+    assert.deepEqual(st.state.round, ['Book.0']);
+    assert.deepEqual(st.prompts.at(-1), ['[0]']);
+    assert.deepEqual(await st.send('quiet'), [], 'without its host the rejected rider still does not fire');
+    assert.deepEqual(st.forceEvents, []);
+    st.reject.clear();
+    assert.deepEqual(await st.send('tunnel'), [0, 1], 'a later generation with room lets it ride');
+    assert.equal(st.state.fired['Book/echo'], 1);
+});
+
+test('a different rider becoming eligible in the same scan still gets its own request', async () => {
+    const entries = [
+        e(0, 'tunnel', { id: 'tunnel' }),
+        e(1, 'echo', { id: 'echo', glue: { mode: 'ride', host: 'tunnel' } }),
+        e(2, 'tower', { id: 'tower' }),
+        e(3, 'bell', { id: 'bell', glue: { mode: 'ride', host: 'tower' } }),
+    ];
+    const st = new FakeST(entries);
+    await st.hooks.onGenerationStarted('normal', {}, false);
+    const sortedEntries = st.sorted();
+    const map = new Map([['Book.0', entries[0]]]);
+    const calls = [];
+    const original = st.context.eventSource.emit;
+    st.context.eventSource.emit = async (type, list) => {
+        if (type === 'force') calls.push(list.map(x => `${x.world}.${x.uid}`));
+        return original(type, list);
+    };
+    let args = { state: { current: 1, next: scan_state.NONE }, activated: { entries: map }, sortedEntries };
+    await st.hooks.onScanDone(args);
+    assert.equal(args.state.next, scan_state.MIN_ACTIVATIONS);
+    assert.deepEqual(calls, [['Book.1']]);
+    // The host rejected rider 1, then its own recursion brought a second host in on the next pass.
+    map.set('Book.2', entries[2]);
+    args = { state: { current: 1, next: scan_state.NONE }, activated: { entries: map }, sortedEntries };
+    await st.hooks.onScanDone(args);
+    assert.equal(args.state.next, scan_state.MIN_ACTIVATIONS);
+    assert.deepEqual(calls.at(-1), ['Book.3'], 'rider 1 is not requested again, rider 2 is');
+    args = { state: { current: 1, next: scan_state.NONE }, activated: { entries: map }, sortedEntries };
+    await st.hooks.onScanDone(args);
+    assert.equal(args.state.next, scan_state.NONE, 'no new rider means the host decides whether to continue');
+    assert.equal(calls.length, 2);
+});
+
+test('a dry run requests each rider at most once and writes no pending turn', async () => {
+    const entries = [
+        e(0, 'tunnel', { id: 'tunnel' }),
+        e(1, 'echo', { id: 'echo', glue: { mode: 'ride', host: 'tunnel' } }),
+    ];
+    const st = new FakeST(entries);
+    await st.hooks.onGenerationStarted('normal', {}, true);
+    const sortedEntries = st.sorted();
+    const map = new Map([['Book.0', structuredClone(entries[0])]]);
+    let args = { state: { current: 1, next: scan_state.NONE }, activated: { entries: map }, sortedEntries };
+    await st.hooks.onScanDone(args);
+    assert.equal(args.state.next, scan_state.MIN_ACTIVATIONS);
+    assert.deepEqual(st.forceEvents, [['Book.1']]);
+    args = { state: { current: 1, next: scan_state.NONE }, activated: { entries: map }, sortedEntries };
+    await st.hooks.onScanDone(args);
+    assert.equal(args.state.next, scan_state.NONE);
+    assert.equal(st.forceEvents.length, 1, 'the dry run is protected from endless riding too');
+    assert.equal(st.hooks.pending, null);
+});
+
+test('a held entry that loses a budget competition stays holding, is not counted fired, and returns later', async () => {
+    const entries = [e(0, 'storm', { id: 'storm', glue: { mode: 'hold' }, closeGate: [[{ lock: ['storm passes'] }]] })];
+    const st = new FakeST(entries);
+    assert.deepEqual(await st.send('storm'), [0]);
+    assert.equal(st.state.fired['Book/storm'], 1);
+    assert.ok(st.state.holding['Book/storm']);
+    st.reject.add('Book.0'); // ST 1.20 keeps scan order/priority within its sticky groups; Wind can win
+    assert.deepEqual(await st.send('quiet'), []);
+    assert.ok(st.state.holding['Book/storm'], 'still marked as holding while ST omits it');
+    assert.equal(st.state.fired['Book/storm'], 1, 'omitted holds are not counted as fired');
+    assert.deepEqual(st.forceEvents, [['Book.0']], 'the hold was still offered to the host once');
+    st.reject.clear();
+    assert.deepEqual(await st.send('quiet'), [0], 'with room next generation the hold returns');
+    assert.equal(st.state.fired['Book/storm'], 2);
 });
 
 test('a mask swaps the scan copy\'s content, with macros, and never the book', async () => {
@@ -392,6 +509,97 @@ for (const type of ['swipe', 'continue', 'regenerate']) test(`${type}: sticky ga
     }
 });
 
+/** Sticky-test context: a closed Once entry with a running sticky, and a visible chat of `visible` messages. */
+function stickyHooks({ visible, start, end, stateAt = visible - 2, type = 'normal' }) {
+    const entry = e(0, 'road', { id: 'road', once: true }, { sticky: 3 });
+    const hash = entryHash(entry, getStringHash);
+    const state = initialState();
+    state.at = stateAt;
+    state.closed['Book/road'] = { at: stateAt, by: 'once' };
+    const chat = Array.from({ length: visible }, (_, i) => ({
+        is_user: i % 2 === 0, mes: `m${i}`, ...(i === stateAt ? { extra: { wihero: state } } : {}),
+    }));
+    const timed = { sticky: { 'Book.0': { hash, start, end, protected: false } } };
+    const hooks = createHooks({
+        ctx: () => ({ chat, characters: [], chatMetadata: { timedWorldInfo: timed } }),
+        settings: { enabled: true },
+        st: { getStringHash, globals: () => ({ depth: 2, caseSensitive: false, matchWholeWords: false }) },
+    });
+    return { hooks, entry, chat, timed };
+}
+
+test('sticky gating uses the intercepted prompt length, including expanded tool-call history', () => {
+    // Sticky starts at 14 and expires at 17. Visible chat has 16 messages, so the fallback would keep it;
+    // ST's intercepted prompt list expands a tool call to 18 messages, matching ST's scan length.
+    const { hooks, entry, chat } = stickyHooks({ visible: 16, start: 14, end: 17, stateAt: 14 });
+    hooks.onGenerationStarted('normal');
+    const intercepted = Array.from({ length: 18 }, (_, i) => ({ mes: `prompt${i}` }));
+    hooks.stripPrompt(intercepted, 'normal');
+    const lore = { globalLore: [structuredClone(entry)] };
+    hooks.onEntriesLoaded(lore);
+    assert.equal(lore.globalLore.length, 0, 'expired at the intercepted length (18 >= 17)');
+    void chat;
+});
+
+test('sticky gating falls back to scanLength when no intercepted list is available', () => {
+    const { hooks, entry } = stickyHooks({ visible: 16, start: 14, end: 17, stateAt: 14 });
+    hooks.onGenerationStarted('normal');
+    const lore = { globalLore: [structuredClone(entry)] };
+    hooks.onEntriesLoaded(lore);
+    assert.equal(lore.globalLore.length, 1, 'visible length 16 is still inside the sticky (14 < 16 < 17)');
+});
+
+test('sticky gating reads the intercepted list after other interceptors finish, not a stale length', () => {
+    const { hooks, entry } = stickyHooks({ visible: 16, start: 14, end: 17, stateAt: 14 });
+    hooks.onGenerationStarted('normal');
+    const intercepted = Array.from({ length: 16 }, (_, i) => ({ mes: `prompt${i}` }));
+    hooks.stripPrompt(intercepted, 'normal');
+    intercepted.push({ mes: 'tool call' }, { mes: 'tool result' });
+    const lore = { globalLore: [structuredClone(entry)] };
+    hooks.onEntriesLoaded(lore);
+    assert.equal(lore.globalLore.length, 0, 'another interceptor grew the prompt before the scan');
+});
+
+test('a swipe uses the intercepted length as it is and does not subtract the replaced reply twice', () => {
+    // Visible chat has 5 messages; the swipe target is already gone from ST's prompt list (4 messages plus 1
+    // expanded tool message = 5). End 5 means expired only at length 5; subtracting again would keep it at 4.
+    const { hooks, entry } = stickyHooks({ visible: 5, start: 3, end: 5, stateAt: 2, type: 'swipe' });
+    hooks.onGenerationStarted('swipe');
+    const intercepted = Array.from({ length: 5 }, (_, i) => ({ mes: `swipe${i}` }));
+    hooks.stripPrompt(intercepted, 'swipe');
+    const lore = { globalLore: [structuredClone(entry)] };
+    hooks.onEntriesLoaded(lore);
+    assert.equal(lore.globalLore.length, 0, 'length 5 expires the sticky; no second swipe subtraction');
+});
+
+test('an intercepted list from one generation or type is not applied to another scan', () => {
+    const { hooks, entry, timed } = stickyHooks({ visible: 16, start: 14, end: 17, stateAt: 14 });
+    hooks.onGenerationStarted('normal');
+    const other = Array.from({ length: 18 }, () => ({ mes: 'long' }));
+    hooks.stripPrompt(other, 'continue'); // wrong type: ignored
+    let lore = { globalLore: [structuredClone(entry)] };
+    hooks.onEntriesLoaded(lore);
+    assert.equal(lore.globalLore.length, 1, 'a mismatched interceptor type does not attach');
+    hooks.dropPending();
+    hooks.onGenerationStarted('normal');
+    lore = { globalLore: [structuredClone(entry)] };
+    hooks.onEntriesLoaded(lore);
+    assert.equal(lore.globalLore.length, 1, 'a fresh generation has no stale intercepted length');
+    assert.deepEqual(timed, { sticky: { 'Book.0': { hash: entryHash(entry, getStringHash), start: 14, end: 17, protected: false } } },
+        'dry runs / cancellations never consume timed effects');
+});
+
+test('dry runs do not consume timed effects', () => {
+    const { hooks, entry, timed } = stickyHooks({ visible: 16, start: 14, end: 17, stateAt: 14 });
+    const before = JSON.stringify(timed);
+    hooks.onGenerationStarted('normal', {}, true);
+    const lore = { globalLore: [structuredClone(entry)] };
+    hooks.onEntriesLoaded(lore);
+    hooks.onScanDone({ state: { current: scan_state.INITIAL, next: scan_state.NONE }, activated: { entries: new Map() }, sortedEntries: [] });
+    assert.equal(JSON.stringify(timed), before);
+    assert.equal(hooks.pending, null);
+});
+
 test('a catch-up action does not write into a chat switched during model loading', async () => {
     let release;
     const gate = new Promise(r => { release = r; });
@@ -407,4 +615,83 @@ test('a catch-up action does not write into a chat switched during model loading
     assert.equal(await fixing, 0);
     assert.equal(other[0].extra, undefined);
     assert.equal(original[1].extra, undefined);
+});
+
+test('Catch up refuses uncertain historical filter context, writes nothing and explains why; Keep still works', async () => {
+    const st = new FakeST([
+        e(0, 'hidden', { id: 'hidden' }, {
+            constant: true, comment: 'Hidden',
+            characterFilter: [{ type: 'persona', name: 'p1.png', state: 'required' }],
+        }),
+    ]);
+    const chat = [
+        { is_user: false, mes: 'Hello.' },
+        { is_user: true, mes: 'One', force_avatar: '/thumbnail?type=persona&file=p1.png' },
+        { is_user: false, mes: 'Reply one' },
+        { is_user: true, mes: 'Two' }, // persona not recorded: cannot rebuild this turn's filter context
+        { is_user: false, mes: 'Reply two' },
+    ];
+    st.chat = chat;
+    st.context.chat = chat;
+    await st.hooks.loadModel();
+    assert.deepEqual(st.hooks.gap().skipped, [2, 4]);
+    assert.equal(await st.hooks.fixGap('catchUp'), 0);
+    assert.equal(chat[2].extra?.wihero, undefined, 'the resolvable earlier turn was not committed either');
+    assert.equal(chat[4].extra?.wihero, undefined, 'no invented non-activation snapshot');
+    assert.match(st.hooks.gapProblem(), /Couldn't catch up safely: "Hidden" needs the active persona/);
+    assert.match(st.hooks.gapProblem(), /message #4/);
+    assert.deepEqual(st.hooks.gap().skipped, [2, 4], 'the gap remains for another choice');
+    assert.equal(await st.hooks.fixGap('keep'), 1);
+    assert.equal(st.hooks.gapProblem(), null);
+    assert.ok(chat[4].extra.wihero, 'Keep as is is still available');
+});
+
+test('index.js wires the host filter format into the runtime hooks used by Catch Up', async () => {
+    const fs = await import('node:fs');
+    const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    const call = /const hooks = createHooks\(\{([\s\S]*?)\n\}\);/.exec(source);
+    assert.ok(call, 'index.js creates the runtime hooks');
+    assert.match(call[1], /st:\s*\{[\s\S]*\bcharacterFilterModern:\s*st\.characterFilterModern\b/,
+        'Catch Up receives the host character-filter format from src/st.js');
+});
+
+test('Catch Up follows the wired host format for legacy tags and modern arrays', async () => {
+    const legacyFilter = { isExclude: false, names: ['Char'], tags: ['red', 'blue'] };
+    const legacyEntry = () => e(0, 'probe', { id: 'probe', once: true }, { constant: true, comment: 'Probe', characterFilter: structuredClone(legacyFilter) });
+    const run = async characterFilterModern => {
+        const st = new FakeST([legacyEntry()], { characterFilterModern });
+        st.context.tagMap = { 'Char.png': ['red'] };
+        const chat = [{ is_user: false, mes: 'Hello.' }, { is_user: true, mes: 'go' }, { is_user: false, mes: 'Reply' }];
+        st.chat = chat;
+        st.context.chat = chat;
+        await st.hooks.loadModel();
+        assert.deepEqual(st.hooks.gap().skipped, [2]);
+        assert.equal(await st.hooks.fixGap('catchUp'), 1);
+        return { fired: chat[2].extra.wihero.fired, closed: chat[2].extra.wihero.closed };
+    };
+    const legacyHost = await run(false);
+    assert.equal(legacyHost.fired['Book/probe'], 1, '1.19 accepts the red tag intersection and fires the entry');
+    assert.ok(legacyHost.closed['Book/probe'], 'Once closes it');
+    const modernHost = await run(true);
+    assert.equal(modernHost.fired['Book/probe'], undefined, '1.20 requires both migrated tag rules');
+    assert.equal(modernHost.closed['Book/probe'], undefined);
+
+    const runArray = async characterFilterModern => {
+        const modernEntry = e(0, 'probe', { id: 'probe', once: true }, {
+            constant: true, comment: 'Array probe',
+            characterFilter: [{ type: 'character', name: 'Bob', state: 'required' }],
+        });
+        const st = new FakeST([modernEntry], { characterFilterModern });
+        const chat = [{ is_user: false, mes: 'Hello.' }, { is_user: true, mes: 'go' }, { is_user: false, mes: 'Reply' }];
+        st.chat = chat;
+        st.context.chat = chat;
+        await st.hooks.loadModel();
+        assert.equal(await st.hooks.fixGap('catchUp'), 1);
+        return chat[2].extra.wihero;
+    };
+    const onLegacy = await runArray(false);
+    assert.equal(onLegacy.fired['Book/probe'], 1, '1.19 ignores a modern array, so the entry fires');
+    assert.ok(onLegacy.closed['Book/probe']);
+    const onModern = await runArray(true);
+    assert.equal(onModern.fired['Book/probe'], undefined);
 });

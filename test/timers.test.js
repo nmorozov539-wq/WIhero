@@ -24,6 +24,15 @@ test('scanLength counts non-system messages, minus the reply a swipe replaces', 
     assert.equal(scanLength([], 'swipe'), 0);
 });
 
+test('scanLength uses the intercepted prompt list length when present, without another swipe subtraction', () => {
+    const chat = [{ mes: 'greeting' }, { mes: 'hi', is_user: true }, { mes: 'reply' }];
+    const intercepted = [{ mes: 'greeting' }, { mes: 'hi', is_user: true }, { mes: 'tool call', is_system: true }, { mes: 'tool result', is_system: true }];
+    assert.equal(scanLength(chat, 'normal', intercepted), 4);
+    assert.equal(scanLength(chat, 'swipe', intercepted), 4, 'ST already excluded the swipe target when building its list');
+    assert.equal(scanLength(chat, 'swipe', []), 0);
+    assert.equal(scanLength(chat, 'swipe', undefined), 2, 'falls back to the visible estimate');
+});
+
 test('stickyHeld follows ST: active after the start, until the end, matched by hash', () => {
     const lantern = { world: 'B', uid: 5, sticky: 5, h: 11 };
     const other = { world: 'B', uid: 6, sticky: 2, h: 12 };

@@ -1,16 +1,9 @@
-# Archive
+# Historical specifications
 
-Historical documents, kept because they still explain decisions. They may
-describe older versions and they are not maintained against the code.
+The six files in [spec](spec/) describe the original build through 0.47.1, with later greeting edits. Their numbered decisions and sections still appear in code and test comments. Their instructions and priorities applied to that build. Use the [working notes](../README.md) for current work.
 
-| Folder | What it holds | Current as of |
-|---|---|---|
-| [spec/](spec/) | The old spec set: `BUILD_SPEC` (decisions D1–D35), `CONCEPTS`, `LAYOUT`, `VISUAL`, `TECHNICAL_NOTES` and `LINK_ENGINE`. Test and source comments still cite their section numbers. | 0.47.1, with greetings notes up to 0.49.0 |
-| [greetings/](greetings/) | The design and implementation contracts for the reworked greetings feature. | 0.49.0 |
-| [optimization-pass/](optimization-pass/) | The optimization plan and its measurement baselines. It records what shipped in 0.47.2 and the device evidence still open. | 0.47.2 |
-| [history/](history/) | The roadmap and PR history, the code health review, the explain-mode review, the integration test plan and the pre-V1 idea list. | 2026-11-27 |
-| [integration/](integration/) | Reports from the two live SillyTavern compatibility suites (built-in features and third-party World Info extensions). | 2026-11-13, Hero 0.44.0 |
+- [Build decisions](spec/BUILD_SPEC.md) and [concepts](spec/CONCEPTS.md)
+- [Layout](spec/LAYOUT.md), [visuals](spec/VISUAL.md) and [link routing](spec/LINK_ENGINE.md)
+- [SillyTavern technical notes](spec/TECHNICAL_NOTES.md)
 
-The integration reports were archived as text only. Their raw logs, scripts,
-screenshots and persisted test data were removed during the 2026-12-06 docs
-cleanup, so file names quoted inside those reports no longer resolve.
+For a historical investigation, commit `5c004e0` contains the previous roadmap, greeting contracts, reviews, integration reports and performance plan with its baseline measurements. For example, run `git show 5c004e0:docs/archive/optimization-pass/PLAN.md`. The original integration logs were already absent from that revision.

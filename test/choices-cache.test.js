@@ -36,3 +36,18 @@ test('a character edit between calls sees the new list', () => {
     filterChoices.invalidate();
     assert.equal(charsText({ names: ['Sera'], tags: [] }), 'Only Seraphina Vale');
 });
+
+test('modern filters show individual states, personas and missing references', () => {
+    filterChoices.setProvider(() => ({
+        chars: [{ key: 'Sera', name: 'Seraphina' }],
+        tags: [{ key: 't1', name: 'fantasy' }],
+        personas: [{ key: 'player.png', name: 'Player' }],
+    }));
+    assert.equal(charsText([
+        { type: 'character', name: 'Sera', state: 'oneOf' },
+        { type: 'tag', name: 't1', state: 'required' },
+        { type: 'persona', name: 'player.png', state: 'excluded' },
+        { type: 'persona', name: 'old.png', state: 'required' },
+    ]), 'Only Seraphina; Requires #fantasy, persona old.png (missing); All but persona Player');
+    assert.equal(charsText([]), 'Any');
+});

@@ -1,4 +1,4 @@
-// Trackers' in-ST checks (docs/TRACKERS.md): on a new global book "N9 Trackers" in WI Hero's own mode, a written
+// Trackers' in-ST checks (docs/mechanics/trackers.md): on a new global book "N9 Trackers" in WI Hero's own mode, a written
 // main (Gold) and a written block mask (Ship config · Custom, hidden in chat). In a real chat with the mock model:
 // the instruction reaches the prompt, the start value is sent until the model writes one, the newest value is sent
 // from the next message, old lines are taken out of the history, a swipe rewinds a value, a block mask switches on

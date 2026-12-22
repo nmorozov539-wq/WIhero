@@ -29,10 +29,13 @@ export function findGap(chat) {
  * Resolves a gap, writing snapshots on the chat's messages (the caller saves the chat).
  * @param {'catchUp' | 'keep' | 'fresh'} how Catch up: replay each skipped turn, oldest first. Keep: carry the old
  *   state on to the newest reply. Fresh: the story starts again from the newest reply.
- * @param {object} input { chat, entries (with world), model, options: (chat) => stateOptions, globals }
+ * @param {object} input { chat, entries (with world), model, options: (chat) => stateOptions, globals, filterContext,
+ *   filterContextFor?: (seen, replyIndex) => context, filterHost?: 'modern'|'legacy', onUnresolved? }
+ *   Catch up writes nothing if any skipped turn depends on filter context that can't be reconstructed reliably:
+ *   `onUnresolved` receives [{ index, entries }] and 0 is returned.
  * @returns {number} How many replies got a snapshot.
  */
-export function resolveGap(how, { chat, entries, model, options = () => ({}), globals = {} }) {
+export function resolveGap(how, { chat, entries, model, options = () => ({}), globals = {}, filterContext = {}, filterContextFor = null, filterHost = 'modern', onUnresolved = null }) {
     const { skipped } = findGap(chat);
     if (!skipped.length) return 0;
     const last = skipped.at(-1);
@@ -45,11 +48,22 @@ export function resolveGap(how, { chat, entries, model, options = () => ({}), gl
         writeSnapshot(chat[last], { ...initialState(), at: last });
         return 1;
     }
+    // Work on a shallow copy of the messages (and their extras) so a later uncertain turn can stop the whole
+    // catch-up without leaving earlier snapshots behind.
+    const working = chat.map(m => (m ? { ...m, extra: m.extra ? { ...m.extra } : m.extra } : m));
+    const writes = [];
     for (const j of skipped) {
-        const seen = chat.slice(0, j);
-        const turn = simulateTurn({ entries, model, chat: seen, opts: options(seen), globals });
-        const next = advance(turn.state, { fired: turn.fired, victims: turn.victims }, model, chat.slice(0, j + 1), j);
-        writeSnapshot(chat[j], next);
+        const seen = working.slice(0, j);
+        const context = filterContextFor ? filterContextFor(seen, j) : filterContext;
+        const turn = simulateTurn({ entries, model, chat: seen, opts: options(seen), globals, filterContext: context, filterHost });
+        if (turn.uncertain?.length) {
+            onUnresolved?.([{ index: j, entries: turn.uncertain }]);
+            return 0;
+        }
+        const next = advance(turn.state, { fired: turn.fired, victims: turn.victims }, model, working.slice(0, j + 1), j);
+        writes.push([chat[j], next]);
+        working[j] = { ...working[j], extra: { ...(working[j].extra ?? {}), [FIELD]: next } };
     }
-    return skipped.length;
+    for (const [message, snapshot] of writes) writeSnapshot(message, snapshot);
+    return writes.length;
 }

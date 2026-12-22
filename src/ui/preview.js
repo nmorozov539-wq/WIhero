@@ -6,6 +6,7 @@ import { advance, baseState, chooseMask, holdingKeys, keepAtLoad, keywordOnSide,
 import { itemTime, rowMet, waitTime } from '../engine/rows.js';
 import { FIELD, isGreetingStateKey } from '../engine/model.js';
 import { parseRegex, phraseMatcher } from '../engine/util.js';
+import { entryHasFilter, evaluateFilter, missingContextText } from '../filters.js';
 import { and, closedText, wording } from './logic-text.js';
 
 const stKeyOf = e => `${e.world}.${e.uid}`;
@@ -165,7 +166,7 @@ function blockedWhy(node, state, chat, model, words, issues) {
  * @returns {{ state, results: Map, fired: string[], victims: Map, masks: Map }}
  *   `results` by world.uid: { stKey, uid, key, title, how, status: 'fires'|'blocked'|'maybe', why, phrase, at, mask }
  */
-function scanTurn({ entries, model, chat, opts, globals, words, current = chat.length - 1 }) {
+function scanTurn({ entries, model, chat, opts, globals, words, current = chat.length - 1, filterContext = {}, filterHost = 'modern' }) {
     const state = stateForScan(chat, model, opts);
     const results = new Map();
     const activated = [];
@@ -174,27 +175,78 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
         const node = model.byStKey.get(stKeyOf(entry));
         results.set(stKeyOf(entry), { stKey: stKeyOf(entry), uid: entry.uid, key: node?.key ?? null, title: entry.comment || entry.key?.[0] || `uid ${entry.uid}`, logic: !!node, ...r });
     };
+    const filterOf = entry => (entryHasFilter(entry) ? evaluateFilter(entry.characterFilter, filterContext, { host: filterHost }) : null);
+    const uncertain = [];
+    const noteUncertain = entry => {
+        const r = results.get(stKeyOf(entry));
+        if (r?.status === 'maybe' && r.filterUnknown) uncertain.push({ stKey: r.stKey, title: r.title, missing: r.filterMissing ?? [] });
+    };
+    const filterFail = (verdict, base) => verdict?.verdict === 'fail'
+        ? { ...base, status: 'blocked', why: `its character filter doesn't match (${verdict.reason})` }
+        : null;
+    const filterMaybe = (verdict, base) => verdict?.verdict === 'unknown'
+        ? { ...base, status: 'maybe', why: `its character filter can't be checked here: ${missingContextText(verdict.missing)} ${verdict.missing?.length === 1 ? 'is' : 'are'} not known to Preview`, filterUnknown: true, filterMissing: verdict.missing }
+        : null;
+    const filterResult = (verdict, base) => filterFail(verdict, base) ?? filterMaybe(verdict, base);
+    const wrongSideWhy = node => node.by === 'user' ? 'only your messages trigger it, and this was in the reply' : 'only the character\'s replies trigger it, and this was in your message';
+    const scanned = new Map();
+    const scanOf = entry => {
+        let out = scanned.get(entry);
+        if (out) return out;
+        const list = scanWindow(entry, chat, globals);
+        const text = list.map(x => x.m.mes ?? '').join('\n');
+        let match = null;
+        if (!entry.constant) {
+            for (let j = list.length - 1; j >= 0 && !match; j--) {
+                const h = keyHits(entry, list[j].m.mes ?? '', globals);
+                if (h.length) match = { at: list[j].i, k: h[0].k, seen: list.filter(x => keyHits(entry, x.m.mes ?? '', globals).length).map(x => x.i) };
+            }
+        }
+        const how = entry.constant ? 'permanent' : match ? 'keyword' : entry.vectorized ? 'vector' : null;
+        out = { list, text, match, how };
+        scanned.set(entry, out);
+        return out;
+    };
+    // Whether an entry could possibly fire on this turn without a missing filter context. Used only to avoid
+    // refusing Catch Up when a rider's host is already deterministically disqualified; a host that is itself
+    // uncertain returns true (so the rider remains consequential).
+    const hostMayFire = (node, seen = new Set()) => {
+        if (!node || seen.has(node.stKey)) return true;
+        if (node.moment) return false;
+        const entry = byKey.get(node.stKey);
+        if (!entry || entry.disable || !node.key) return false;
+        const verdict = filterOf(entry);
+        if (verdict?.verdict === 'fail') return false;
+        if (state.holding?.[node.key] && node.glue?.mode === 'hold') return true;
+        if (state.holding?.[node.key] && node.glue?.mode !== 'ride') return true;
+        const { text, how } = scanOf(entry);
+        if (!how) return false;
+        if (how === 'keyword' && !secondaryOk(entry, text, globals)) return false;
+        if (!keepAtLoad(entry, model, state, chat)) return false;
+        if (how === 'keyword' && node.by && !keywordOnSide(entry, chat, node.by, globals)) return false;
+        if (node.glue?.mode === 'ride') {
+            const host = model.nodes.get(node.glue.host);
+            return !!host && hostMayFire(host, new Set([...seen, node.stKey]));
+        }
+        return true;
+    };
 
     for (const entry of entries) {
         const k = stKeyOf(entry);
         const node = model.byStKey.get(k);
         if (node?.moment) continue; // a Moment is never sent: its phrases are shown as its own highlights
-        const window = scanWindow(entry, chat, globals);
-        const text = window.map(x => x.m.mes ?? '').join('\n');
-        let match = null;
-        if (!entry.constant) {
-            for (let j = window.length - 1; j >= 0 && !match; j--) {
-                const h = keyHits(entry, window[j].m.mes ?? '', globals);
-                if (h.length) match = { at: window[j].i, k: h[0].k, seen: window.filter(x => keyHits(entry, x.m.mes ?? '', globals).length).map(x => x.i) };
-            }
-        }
-        const how = entry.constant ? 'permanent' : match ? 'keyword' : entry.vectorized ? 'vector' : null;
+        const { text, match, how } = scanOf(entry);
         if (!how) continue;
         const base = { how, phrase: match?.k ?? null, at: match?.at ?? null, seen: match?.seen ?? [] };
         if (entry.disable) {
             if (how === 'keyword') set(entry, { ...base, status: 'blocked', why: 'the entry is turned off' });
             continue;
         }
+        const verdict = filterOf(entry);
+        // A known failing filter keeps its explanation. A missing-context result is deferred until deterministic
+        // blocks (secondary keywords, story gates, wrong side, incapable rider host) have had their say.
+        const failed = filterFail(verdict, base);
+        if (failed) { set(entry, failed); continue; }
         if (how === 'keyword' && !secondaryOk(entry, text, globals)) {
             set(entry, { ...base, status: 'blocked', why: `its secondary keywords aren't met (${SECONDARY[entry.selectiveLogic ?? 0] ?? 'and any'})` });
             continue;
@@ -203,6 +255,19 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
             set(entry, { ...base, status: 'blocked', why: blockedWhy(node, state, chat, model, words, model.issues) });
             continue;
         }
+        if (how === 'keyword' && node?.by && !keywordOnSide(entry, chat, node.by, globals)) {
+            set(entry, { ...base, status: 'blocked', why: wrongSideWhy(node) });
+            continue;
+        }
+        if (node?.glue?.mode === 'ride') {
+            const hostNode = model.nodes.get(node.glue.host);
+            if (!hostNode || !hostMayFire(hostNode)) {
+                set(entry, { ...base, status: 'blocked', why: `it only rides along with ${words.label(node.glue.host)}, and that doesn't fire` });
+                continue;
+            }
+        }
+        const maybe = filterMaybe(verdict, base);
+        if (maybe) { set(entry, maybe); noteUncertain(entry); continue; }
         if (how === 'vector') {
             set(entry, { ...base, status: 'maybe', why: 'vector matches can\'t be checked here; if it matches, its story logic lets it fire' });
             continue;
@@ -215,8 +280,11 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
     for (const k of holdingKeys(model, state)) {
         const entry = byKey.get(k);
         if (!entry || entry.disable || activated.includes(k)) continue;
+        const base = { how: 'hold', phrase: null, at: null, seen: [] };
+        const filtered = filterResult(filterOf(entry), base);
+        if (filtered) { set(entry, filtered); noteUncertain(entry); continue; }
         activated.push(k);
-        set(entry, { how: 'hold', phrase: null, at: null, seen: [], status: 'fires', why: 'it holds: on since it fired earlier' });
+        set(entry, { ...base, status: 'fires', why: 'it holds: on since it fired earlier' });
     }
     // Who triggers (6.4 step 2): the engine's own check, on ST's match. Permanent and glue are exempt.
     const byDropped = new Set();
@@ -231,6 +299,7 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
     const victims = new Map();
     let masks = new Map();
     let texts = new Map();
+    const attemptedRiders = new Set();
     for (let pass = 0; pass < 5; pass++) {
         const out = settleScan(model, state, { activated: [...map], byDropped, chat });
         for (const [key, by] of out.victims) victims.set(key, by);
@@ -255,12 +324,17 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
             else why = 'it is dropped this turn';
             Object.assign(r, { status: 'blocked', why });
         }
-        const forced = out.force.filter(k => byKey.get(k) && !byKey.get(k).disable && !map.has(k));
+        const forced = out.force.filter(k => byKey.get(k) && !byKey.get(k).disable && !map.has(k) && !attemptedRiders.has(k));
         if (!forced.length) break;
         for (const k of forced) {
+            attemptedRiders.add(k);
+            const entry = byKey.get(k);
+            const base = { how: 'ride', phrase: null, at: null, seen: [] };
+            const filtered = filterResult(filterOf(entry), base);
+            if (filtered) { set(entry, filtered); noteUncertain(entry); continue; }
             map.add(k);
             const node = model.byStKey.get(k);
-            set(byKey.get(k), { how: 'ride', phrase: null, at: null, seen: [], status: 'fires', why: `it rides along with ${words.label(node.glue.host)}` });
+            set(entry, { ...base, status: 'fires', why: `it rides along with ${words.label(node.glue.host)}` });
         }
     }
     for (const [k, name] of masks) {
@@ -272,7 +346,7 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
         const r = results.get(k);
         if (r?.status === 'fires' && typeof text === 'string') r.value = text;
     }
-    return { state, results, fired: [...map], victims, masks };
+    return { state, results, fired: [...map], victims, masks, uncertain };
 }
 
 /**
@@ -280,10 +354,10 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
  * closed this turn, and the masks. Catch-up (src/catch-up.js) replays skipped turns with it.
  * @returns {{ state: object, fired: string[], victims: Map<string, string>, masks: Map<string, string | null> }}
  */
-export function simulateTurn({ entries, model, chat, opts = {}, globals = {} }) {
+export function simulateTurn({ entries, model, chat, opts = {}, globals = {}, filterContext = {}, filterHost = 'modern' }) {
     const g = { depth: 2, caseSensitive: false, matchWholeWords: false, ...globals };
-    const t = scanTurn({ entries, model, chat, opts, globals: g, words: namer(model) });
-    return { state: t.state, fired: t.fired, victims: t.victims, masks: t.masks };
+    const t = scanTurn({ entries, model, chat, opts, globals: g, words: namer(model), filterContext, filterHost });
+    return { state: t.state, fired: t.fired, victims: t.victims, masks: t.masks, uncertain: t.uncertain };
 }
 
 /** Every lock phrase of the loaded rules: { node, row, lock, what: 'gate'|'close gate'|'mask', mask }. */
@@ -314,14 +388,14 @@ function locksOf(model) {
  * @param {object} [input.globals] { depth, caseSensitive, matchWholeWords, parseRegexFromString }
  * @returns {object} { start, results, hits, also, changes, next, counts }
  */
-export function runPreview({ entries, model, base = [], greeting = null, renamed = {}, user = '', reply = '', globals = {} }) {
+export function runPreview({ entries, model, base = [], greeting = null, renamed = {}, user = '', reply = '', globals = {}, filterContext = {}, filterHost = 'modern' }) {
     const words = namer(model);
     const opts = { greeting, renamed };
     globals = { depth: 2, caseSensitive: false, matchWholeWords: false, ...globals };
     const chatGen = [...base, { is_user: true, name: 'You', mes: user }];
     const userAt = chatGen.length - 1;
     const replyAt = chatGen.length;
-    const t1 = scanTurn({ entries, model, chat: chatGen, opts, globals, words });
+    const t1 = scanTurn({ entries, model, chat: chatGen, opts, globals, words, filterContext, filterHost });
     const working = t1.state;
 
     // The reply, and the snapshot it would carry (BUILD_SPEC 6.6).
@@ -330,7 +404,7 @@ export function runPreview({ entries, model, base = [], greeting = null, renamed
     const next = advance(working, { fired: t1.fired, victims: t1.victims }, model, chatFull, replyAt);
     replyMsg.extra = { [FIELD]: next };
     // The next generation's scan sees the reply: its key words count from the next message, like its locks (D1).
-    const t2 = scanTurn({ entries, model, chat: [...chatFull, { is_user: true, name: 'You', mes: '' }], opts, globals, words, current: replyAt });
+    const t2 = scanTurn({ entries, model, chat: [...chatFull, { is_user: true, name: 'You', mes: '' }], opts, globals, words, current: replyAt, filterContext, filterHost });
     const fromReply = new Map([...t2.results].filter(([, r]) => r.how === 'keyword' && r.seen.includes(replyAt)));
 
     const results = t1.results;
@@ -461,7 +535,8 @@ export function runPreview({ entries, model, base = [], greeting = null, renamed
 
     // Also active: permanent, vector and glue entries, which no phrase points at; and matches in earlier messages.
     const also = [...results.values()].filter(r => r.how === 'permanent' || r.how === 'vector' || r.how === 'hold' || r.how === 'ride'
-        || (r.how === 'keyword' && !r.seen.includes(userAt))).map(r => r.stKey);
+        || (r.how === 'keyword' && !r.seen.includes(userAt)))
+        .filter(r => !(r.status === 'maybe' && r.filterUnknown)).map(r => r.stKey);
 
     // What each fired entry also changes (for its explanation).
     for (const r of results.values()) r.changes = r.key && r.status === 'fires' ? changes.filter(c => c.cause === r.key) : [];
@@ -472,8 +547,15 @@ export function runPreview({ entries, model, base = [], greeting = null, renamed
         greeting: greeting ? words.label(greeting) : null,
     };
     const list = [...results.values()];
-    const counts = { fire: list.filter(r => r.status === 'fires').length, blocked: list.filter(r => r.status === 'blocked').length, changes: changes.length };
-    return { start, results, hits, also, changes, next, fromReply, counts, working };
+    const limitations = [...new Map([...list, ...fromReply.values()].filter(r => r.filterUnknown).map(r => [r.stKey, r])).values()]
+        .map(r => ({ stKey: r.stKey, title: r.title, missing: r.filterMissing ?? [] }));
+    const counts = {
+        fire: list.filter(r => r.status === 'fires').length,
+        blocked: list.filter(r => r.status === 'blocked').length,
+        maybe: list.filter(r => r.status === 'maybe').length,
+        changes: changes.length,
+    };
+    return { start, results, hits, also, changes, next, fromReply, counts, working, limitations };
 }
 
 /** The sentence an explanation sheet opens with. */

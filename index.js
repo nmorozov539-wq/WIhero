@@ -69,6 +69,8 @@ const hooks = createHooks({
         getStringHash: st.getStringHash,
         parseRegexFromString: st.parseRegexFromString,
         scan_state: st.scan_state,
+        personaAvatar: st.personaAvatar,
+        characterFilterModern: st.characterFilterModern,
         globals: scanGlobals,
     },
 });
@@ -182,7 +184,9 @@ for (const type of ['CHAT_CHANGED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'MESSAG
 const FIXED = { catchUp: n => `Caught up on ${n} ${n === 1 ? 'reply' : 'replies'}, oldest first.`, keep: () => 'Kept the old story state.', fresh: () => 'The story state starts again from the newest reply.' };
 async function fixGap(how, current) {
     const n = await hooks.fixGap(how, current);
-    if (n) globalThis.toastr?.success(FIXED[how](n), 'WI Hero');
+    const problem = hooks.gapProblem?.();
+    if (problem) globalThis.toastr?.warning(problem, 'WI Hero');
+    else if (n) globalThis.toastr?.success(FIXED[how](n), 'WI Hero');
     refresh();
 }
 const catchUpDialog = createCatchUpDialog({ ctx, hooks, refresh, fixGap });
@@ -294,6 +298,8 @@ const editor = createLazyApp(() => import('./src/ui/app.js').then(({ createApp }
         openStEditor,
         onVisible: followEditor,
         scan: { globals: scanGlobals, parseRegexFromString: st.parseRegexFromString },
+        characterFilterModern: st.characterFilterModern,
+        personaAvatar: st.personaAvatar,
     });
     app = instance;
     // ST closes its open drawers on any touch or mouse press outside them (script.js, on <html>). WI Hero stands for
@@ -400,8 +406,8 @@ on('WORLDINFO_UPDATED', library.onWorldInfoUpdated);
 // The character filter's choices are cached (data.js), and so is the book → links index (st-books.js): clear both
 // before refresh draws, not after it. CHARACTER_PAGE_LOADED covers ST reloading the character list in place (an
 // import), which swaps no array and fires no CHARACTER_EDITED.
-for (const type of ['CHARACTER_EDITED', 'CHARACTER_PAGE_LOADED', 'CHAT_CHANGED']) if (eventTypes[type]) eventSource.on(eventTypes[type], () => { filterChoices.invalidate(); library.invalidateLinks(); });
-for (const type of ['WORLDINFO_SETTINGS_UPDATED', 'CHARACTER_EDITED', 'CHARACTER_PAGE_LOADED', 'CHAT_CHANGED']) if (eventTypes[type]) eventSource.on(eventTypes[type], refresh);
+for (const type of ['CHARACTER_EDITED', 'CHARACTER_PAGE_LOADED', 'CHAT_CHANGED', 'PERSONA_CREATED', 'PERSONA_RENAMED', 'PERSONA_DELETED', 'PERSONA_UPDATED', 'TAG_RENAMED', 'TAG_DELETED']) if (eventTypes[type]) eventSource.on(eventTypes[type], () => { filterChoices.invalidate(); library.invalidateLinks(); });
+for (const type of ['WORLDINFO_SETTINGS_UPDATED', 'CHARACTER_EDITED', 'CHARACTER_PAGE_LOADED', 'CHAT_CHANGED', 'PERSONA_CHANGED', 'PERSONA_CREATED', 'PERSONA_RENAMED', 'PERSONA_DELETED', 'PERSONA_UPDATED']) if (eventTypes[type]) eventSource.on(eventTypes[type], refresh);
 // Import Card Lore changes this hidden input before ST's delayed character save completes.
 globalThis.jQuery?.('#character_world').on('change', () => { library.invalidateLinks(); app?.refresh(); });
 

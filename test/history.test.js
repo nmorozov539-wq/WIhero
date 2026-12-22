@@ -47,6 +47,18 @@ test('undo and redo step through changes; the camera is not an edit', async () =
     assert.equal(history.canRedo('b'), false);
 });
 
+test('a synchronous redraw during change() stays part of the edit, not an outside change', async () => {
+    const { books, raw, history, library } = setup();
+    history.touch('b');
+    const change = raw.change;
+    raw.change = (n, fn) => { const out = change(n, fn); history.touch('b', { redraw: true }); return out; };
+    library.change('b', d => { d.entries[0].comment = 'B'; });
+    raw.change = change;
+    assert.ok(history.canUndo('b'), 'the edit was recorded as a step');
+    assert.ok(history.undo('b'));
+    assert.equal(books.b.entries[0].comment, 'A');
+});
+
 test('typing merges into one step; a redraw ends it', async () => {
     const { books, history, library, tick, at } = setup();
     history.touch('b');
@@ -232,4 +244,47 @@ test('the byte budget drops the oldest states across books and keeps the account
     raw.outside('b', d => { d.entries[0].content = 'ST'; });
     history.touch('b', { redraw: true });
     assert.deepEqual(history.stats(), { bytes: 0, steps: 0 }, 'an outside change releases the old states');
+});
+
+test('undo and redo restore exact modern filters through edits and bulk replacements', async () => {
+    const { books, history, library, tick } = setup();
+    const original = [
+        { type: 'future', name: 'kept', state: 'oneOf', extra: { keep: true } },
+        { type: 'character', name: 'Alice', state: 'oneOf', note: 'mine' },
+    ];
+    books.b.entries[0].characterFilter = structuredClone(original);
+    history.touch('b');
+    history.touch('b', { redraw: true });
+    await tick();
+    library.change('b', d => {
+        d.entries[0].characterFilter = [{ type: 'character', name: 'Alice', state: 'required' }];
+    });
+    await tick();
+    const bulk = [{ type: 'tag', name: 'red-id', state: 'excluded' }];
+    library.change('b', d => { d.entries[0].characterFilter = structuredClone(bulk); });
+    assert.deepEqual(books.b.entries[0].characterFilter, bulk);
+    assert.ok(history.undo('b'));
+    assert.deepEqual(books.b.entries[0].characterFilter, [{ type: 'character', name: 'Alice', state: 'required' }]);
+    assert.ok(history.undo('b'));
+    assert.deepEqual(books.b.entries[0].characterFilter, original, 'Undo restores unsupported items and fields verbatim');
+    assert.ok(history.redo('b'));
+    assert.deepEqual(books.b.entries[0].characterFilter, [{ type: 'character', name: 'Alice', state: 'required' }]);
+    assert.ok(history.redo('b'));
+    assert.deepEqual(books.b.entries[0].characterFilter, bulk, 'Redo restores the replacement');
+});
+
+test('an outside edit still invalidates undo and redo after an in-flight change finishes', async () => {
+    const { books, raw, history, library, tick } = setup();
+    history.touch('b');
+    const change = raw.change;
+    raw.change = (n, fn) => { const out = change(n, fn); history.touch('b', { redraw: true }); return out; };
+    library.change('b', d => { d.entries[0].comment = 'B'; });
+    raw.change = change;
+    await tick();
+    raw.outside('b', d => { d.entries[0].comment = 'ST'; });
+    history.touch('b', { redraw: true });
+    assert.equal(history.canUndo('b'), false, 'outside save is not mistaken for our in-flight action');
+    assert.equal(history.canRedo('b'), false);
+    history.touch('b', { redraw: true });
+    assert.equal(books.b.entries[0].comment, 'ST');
 });

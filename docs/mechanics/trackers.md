@@ -1,11 +1,6 @@
-# WI Hero — Trackers
+# Trackers
 
-Design spec for text the model writes into the book. **Built in 0.37.0**;
-section 9 records how its open questions were settled.
-It follows the rules in [CONCEPTS.md](archive/spec/CONCEPTS.md) and the turn in
-[BUILD_SPEC.md](archive/spec/BUILD_SPEC.md) 6; where this file needs a change to either, it
-says so. Grown out of "Masks the model writes" in [archive/AFTER_V1.md](archive/history/AFTER_V1.md)
-and the discussion of 2026-11-09.
+WI Hero currently lets the model write a whole text slot, either the main content or a mask. This system shipped in 0.37.0. Section 9 records the decisions behind it. For the proposed move to writable fields inside a note, see [Tracker porn](../design/tracker-porn.md).
 
 ## 1. What it is
 
@@ -206,18 +201,9 @@ Added to CONCEPTS 5.
 - **Per slot settings** (show in chat, description) live on the slot, in the
   book.
 
-## 8. Not now
+## 8. Scope
 
-- A macro, `{{wihero::label}}`, to quote a value inside any other text
-  (another entry, Author's Note). Cheap with ST's macro parser, and it would
-  let one value appear in several places.
-- Gating on a value ("open *Rich* when Gold is at least 100"). Needs
-  comparisons, which CONCEPTS 9 keeps out for now.
-- "When *X* is written" as an item in other entries' gate rows.
-- Clearing on a phrase ("reset when the storm ends"), on top of an empty write.
-- Readers made for specific presets. Presets change often (Nemo Engine is on
-  v12); a template the user writes ages better.
-- Anything that needs a separate model call. WI Hero never makes one.
+The current writer replaces a whole slot. [Trackers V2](../design/tracker-porn.md) discusses comparisons and writable fields. Other possibilities live in the [idea bank](../COOL_FEATURES.md#story-logic). WI Hero makes no separate model call to update a tracker.
 
 ## 9. Decisions (were open questions)
 

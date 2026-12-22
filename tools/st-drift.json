@@ -1,6 +1,6 @@
 {
-    "taken": "SillyTavern 1.19.0",
-    "note": "Fingerprints of the SillyTavern code WI Hero mirrors (tools/st-drift.mjs). Take them again with --update only after checking the change by hand and updating WI Hero to match.",
+    "taken": "SillyTavern 1.20.1",
+    "note": "Fingerprints of the SillyTavern code WI Hero mirrors (tools/st-drift.mjs). Take them again with --update only after checking the change by hand and updating WI Hero to match. The character-filter module pieces are optional only when an older host has no such module; 1.19.0/1.19.1 remain on the legacy object format.",
     "pins": {
         "public/scripts/utils.js export function getStringHash(": "3024da93f7c57b8e",
         "public/scripts/world-info.js export const worldInfoCache =": "c7be9cec3c236c8b",
@@ -14,6 +14,17 @@
         "public/scripts/world-info.js #checkTimedEffectOfType(": "2346ddc48007d9ad",
         "public/scripts/world-info.js export const scan_state =": "c74bd9949caa61a5",
         "public/scripts/extensions.js export async function runGenerationInterceptors(": "a590fc9986f06b9f",
-        "public/script.js let coreChat = chat.filter(": "0a61733c2dad3222"
+        "public/script.js function expandSwipeToolCalls(message) {": "c2a178e11ef0eb43",
+        "public/script.js const swipeToolCalls = canUseTools && (!isSwipeTarget || depth) ? expandSwipeToolCalls(message) : [];": "9058248c1dda5050",
+        "public/script.js let coreChat = coreMessages.reverse();": "9dd906c3b1d49300",
+        "public/script.js const aborted = await runGenerationInterceptors(coreChat, this_max_context, type);": "04e9e9c3926b0be8",
+        "public/script.js const chatForWI = coreChat.map(x => world_info_include_names ? `${x.name}: ${x.mes}` : x.mes).reverse();": "4fa54b93ecb21beb",
+        "public/scripts/world-info.js const sortedEntries = await getSortedEntries();": "6bc685fac5d12576",
+        "public/scripts/world-info.js const timedEffects = new WorldInfoTimedEffects(chat, sortedEntries, isDryRun);": "24d441f7ff05acae",
+        "public/scripts/world-info.js await eventSource.emit(event_types.WORLDINFO_ENTRIES_LOADED, { globalLore, characterLore, chatLore, personaLore });": "cde3259bc8f7bb0b",
+        "public/scripts/world-info.js await eventSource.emit(event_types.WORLDINFO_SCAN_DONE, args);": "4061efaa9a1d0efb",
+        "public/scripts/world-info-character-filter.js export function migrateCharacterFilter(entry) {": "22647ebd6cee00d1",
+        "public/scripts/world-info-character-filter.js export function evaluateCharacterFilter(": "306039ee764283e9",
+        "public/scripts/personas.js export let user_avatar =": "947044df30350eb0"
     }
 }

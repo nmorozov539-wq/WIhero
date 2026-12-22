@@ -1,4 +1,4 @@
-// Trackers with text completion (docs/TRACKERS.md): n9's prompt checks with SillyTavern's Text Completion API
+// Trackers with text completion (docs/mechanics/trackers.md): n9's prompt checks with SillyTavern's Text Completion API
 // (generic OpenAI-compatible, the mock's text answers), instruct mode off, or ChatML with INSTRUCT=1. The instruction
 // reaches the prompt, the start value then the newest value, old lines out of the history, a swipe rewinding, a
 // hidden block mask, a continue keeping its message, and no instruction for a quiet generation. Setup: e2e/README.md.

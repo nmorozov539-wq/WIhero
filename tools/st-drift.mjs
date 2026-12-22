@@ -33,7 +33,20 @@ const PIECES = [
     { file: 'public/scripts/world-info.js', start: '#checkTimedEffectOfType(', why: 'stickyHeld (src/timers.js) mirrors it' },
     { file: 'public/scripts/world-info.js', start: 'export const scan_state =', why: 'the scan hooks set scan_state.MIN_ACTIVATIONS' },
     { file: 'public/scripts/extensions.js', start: 'export async function runGenerationInterceptors(', why: 'the trackers\' prompt stripping is a generate interceptor' },
-    { file: 'public/script.js', start: 'let coreChat = chat.filter(', line: true, why: 'scanLength (src/timers.js) and the interceptor\'s list' },
+    // The 1.20 prompt list: tool calls expand before the interceptor, and that same list becomes the WI scan.
+    { file: 'public/script.js', start: 'function expandSwipeToolCalls(message) {', why: 'tool-call history expands into extra prompt messages' },
+    { file: 'public/script.js', start: 'const swipeToolCalls = canUseTools && (!isSwipeTarget || depth) ? expandSwipeToolCalls(message) : [];', line: true, why: 'swipe targets and tool calls shape the prompt list' },
+    { file: 'public/script.js', start: 'let coreChat = coreMessages.reverse();', line: true, why: 'the interceptor list is the prompt list' },
+    { file: 'public/script.js', start: 'const aborted = await runGenerationInterceptors(coreChat, this_max_context, type);', line: true, why: 'the interceptors receive the prompt list before the WI scan' },
+    { file: 'public/script.js', start: 'const chatForWI = coreChat.map(x => world_info_include_names ? `${x.name}: ${x.mes}` : x.mes).reverse();', line: true, why: 'the WI scan uses the intercepted prompt list (sticky timing)' },
+    { file: 'public/scripts/world-info.js', start: 'const sortedEntries = await getSortedEntries();', line: true, why: 'the scan loads entries before timed effects are checked' },
+    { file: 'public/scripts/world-info.js', start: 'const timedEffects = new WorldInfoTimedEffects(chat, sortedEntries, isDryRun);', line: true, why: 'sticky timing counts ST\'s scan chat length, matching the intercepted list' },
+    { file: 'public/scripts/world-info.js', start: 'await eventSource.emit(event_types.WORLDINFO_ENTRIES_LOADED, { globalLore, characterLore, chatLore, personaLore });', line: true, why: 'onEntriesLoaded sees the books before the scan filters them' },
+    { file: 'public/scripts/world-info.js', start: 'await eventSource.emit(event_types.WORLDINFO_SCAN_DONE, args);', line: true, why: 'onScanDone relies on each scan loop\'s args and state' },
+    // Character filter support exists from 1.20; these pieces are optional only when the whole module is absent.
+    { file: 'public/scripts/world-info-character-filter.js', start: 'export function migrateCharacterFilter(entry) {', optional: true, why: 'legacy filter conversion in src/filters.js follows ST\'s migration' },
+    { file: 'public/scripts/world-info-character-filter.js', start: 'export function evaluateCharacterFilter(', optional: true, why: 'Preview follows ST\'s character-filter evaluation' },
+    { file: 'public/scripts/personas.js', start: 'export let user_avatar =', line: true, why: 'Preview needs the active persona avatar for character filters' },
 ];
 
 /** Names WI Hero reads from ST: exports of world-info.js and utils.js, and events. */
@@ -45,6 +58,7 @@ const WI_EXPORTS = [
     'world_info_min_activations', 'world_info_min_activations_depth_max', 'world_info_overflow_alert', 'world_info_recursive',
     'world_info_use_group_scoring', 'worldInfoCache',
 ];
+const MODERN_FILTER_EXPORTS = ['CHARACTER_FILTER_TYPES', 'CHARACTER_FILTER_STATES'];
 const UTILS_EXPORTS = ['getStringHash'];
 const EVENTS = [
     'GENERATION_STARTED', 'GENERATION_AFTER_COMMANDS', 'GENERATION_STOPPED', 'WORLDINFO_ENTRIES_LOADED', 'WORLDINFO_SCAN_DONE',
@@ -54,12 +68,48 @@ const EVENTS = [
 
 const FILES = [...new Set([...PIECES.map(p => p.file), 'public/scripts/events.js'])];
 
+/**
+ * Finds the opening brace of a declaration's body, skipping braces inside parameter lists (destructured
+ * parameters and default objects) and strings/comments before the body.
+ */
+function bodyBrace(text, from) {
+    let paren = 0, bracket = 0;
+    for (let i = from; i < text.length; i++) {
+        const c = text[i], n = text[i + 1];
+        if (c === '/' && n === '/') {
+            const end = text.indexOf('\n', i);
+            if (end < 0) return -1;
+            i = end;
+            continue;
+        }
+        if (c === '/' && n === '*') {
+            const end = text.indexOf('*/', i + 2);
+            if (end < 0) return -1;
+            i = end + 1;
+            continue;
+        }
+        if (c === '"' || c === "'" || c === '`') {
+            for (i++; i < text.length; i++) {
+                if (text[i] === '\\') { i++; continue; }
+                if (text[i] === c) break;
+            }
+            continue;
+        }
+        if (c === '(') paren++;
+        else if (c === ')') paren = Math.max(0, paren - 1);
+        else if (c === '[') bracket++;
+        else if (c === ']') bracket = Math.max(0, bracket - 1);
+        else if (c === '{' && paren === 0 && bracket === 0) return i;
+    }
+    return -1;
+}
+
 /** The piece of `text` that starts at `start`: to the line's end, or through its balanced braces. */
 export function extract(text, start, line = false) {
     const at = text.indexOf(start);
     if (at < 0) return null;
     if (line) { const end = text.indexOf('\n', at); return text.slice(at, end < 0 ? undefined : end); }
-    const open = text.indexOf('{', at + start.length - 1);
+    const open = bodyBrace(text, at);
     if (open < 0) return null;
     let depth = 0;
     for (let i = open; i < text.length; i++) {
@@ -80,16 +130,34 @@ export function check(read, pins) {
     const problems = [];
     const now = {};
     const files = Object.fromEntries(FILES.map(f => [f, read(f)]));
+    const wi = files['public/scripts/world-info.js'] ?? '';
+    const filterModule = files['public/scripts/world-info-character-filter.js'];
+    // Modern filter support is expected when the module exists OR the host's world-info.js refers to it. A legacy
+    // 1.19 host has neither, so the optional module pieces are intentionally absent there; a modern host with a
+    // missing module (deleted or failed download) reports it instead of silently skipping drift coverage.
+    const modernExpected = filterModule != null
+        || /world-info-character-filter(?:\.js)?/.test(wi)
+        || /\b(?:evaluateCharacterFilter|migrateCharacterFilter)\b/.test(wi)
+        || MODERN_FILTER_EXPORTS.some(n => exportsName(wi, n));
     for (const p of PIECES) {
         const text = files[p.file];
         const key = `${p.file} ${p.start}`;
+        if (text == null && p.optional) {
+            if (modernExpected) problems.push(`gone: ${key} (${p.why})`);
+            continue;
+        }
         const code = text == null ? null : extract(text, p.start, p.line);
         if (code == null) { problems.push(`gone: ${key} (${p.why})`); continue; }
         now[key] = fingerprint(code);
         if (pins && pins[key] && pins[key] !== now[key]) problems.push(`changed: ${key} (${p.why})`);
     }
-    const wi = files['public/scripts/world-info.js'] ?? '';
     for (const n of WI_EXPORTS) if (!exportsName(wi, n)) problems.push(`world-info.js no longer exports ${n}`);
+    if (modernExpected) {
+        for (const n of MODERN_FILTER_EXPORTS) if (!exportsName(wi, n)) problems.push(`world-info.js no longer exports ${n}`);
+        for (const n of ['migrateCharacterFilter', 'evaluateCharacterFilter']) {
+            if (!exportsName(filterModule ?? '', n)) problems.push(`world-info-character-filter.js no longer exports ${n}`);
+        }
+    }
     const utils = files['public/scripts/utils.js'] ?? '';
     for (const n of UTILS_EXPORTS) if (!exportsName(utils, n)) problems.push(`utils.js no longer exports ${n}`);
     const events = files['public/scripts/events.js'] ?? '';
