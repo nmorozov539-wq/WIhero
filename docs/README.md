@@ -21,7 +21,7 @@ These describe the implementation. Add a page when we revisit a piece.
 
 These are working discussions. A decision here can still be waiting for implementation.
 
-- [Logic V2](design/logic-v2.md) covers the four entry states, delivery, commitment and the [open Glue question](design/logic-v2.md#the-sealed-letter).
+- [Logic V2](design/logic-v2.md) covers the four entry states, firing history, [state gates](design/logic-v2.md#gates-on-entries-and-packs) and [scenes as packs](design/logic-v2.md#scenes-and-packs).
 - [Tracker porn](design/tracker-porn.md) explores writable fields and the conditions they feed.
 - [Switches and rotating pools](design/switches-v2.md) uses the tavern to explore commitment, event selection and firing budgets.
 
