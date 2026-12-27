@@ -55,11 +55,15 @@ The exact prompt wording and delivery are deferred. Whether to send one message 
 
 ## When a field listens
 
-See [Logic V2](logic-v2.md#waiting-and-conditions) for the distinction between accepting a write, teaching the writer and letting other entries react while the owner is Waiting.
+In [Logic V2](logic-v2.md#waiting-and-conditions), Waiting entries can accept writes and teach the writer. Other entries can query their field values only once the owner is Open.
 
 Today an open slot can receive a write even when its entry's keywords did not match. With teaching enabled, its instructions can reach the writer without the entry's biography. An entry waiting on its gate or closed does not listen. See [the shipped rules](../mechanics/trackers.md).
 
-**Open for V2.** Decide which fields to teach and which writes to accept when an entry is open but absent from the prompt. Test a permanent inventory and a book with dozens of occasional characters. Keep those decisions separate from retaining a value on a swipe and reading it locally. A gate comparison should not have to inject the source entry.
+Each field has an optional **teaching gate**. For example, an Outcome field outside Search can teach only while Search is Open. Without a gate, the field has no extra teaching restriction. Off and Closed owners cannot teach.
+
+There is no listening gate. Waiting and Open owners can accept writes even when their lore was absent from the prompt or their teaching gate was unmet. Only Open owners expose values to other gates.
+
+Defer prompt assembly and caching to the architecture discussion. Test a permanent inventory and a book with dozens of occasional characters. Check that instructions do not expose withheld lore.
 
 ## What a condition can read
 
@@ -69,7 +73,7 @@ An explicit clear leaves the value unset for live comparisons. A remembered qual
 
 A condition reads a specific field by ID. Several conditions can read the same field. Text supports whole-value comparisons such as `Route = mine`. Authors can mark a field numeric to enable comparisons such as `Gold ≥ 120`.
 
-Text conditions compare the whole value, ignoring capitalization, surrounding whitespace and a single trailing period. The field keeps the original text for display. For `Outcome = success`, `Success.` matches. A question mark carries meaning, so `success?` takes the `else` route if one is wired. The same applies to distinct values such as `partial success` and `unsuccessful`.
+Text conditions compare the whole value, ignoring capitalization, surrounding whitespace and a single trailing period. The field keeps the original text for display. For `Outcome = success`, `Success.` matches. The values `success?`, `partial success` and `unsuccessful` all fail that comparison.
 
 ### Finding Pip
 
@@ -87,24 +91,22 @@ A single field could show its label at rest. Several fields could fold down to i
 
 ## What a gate remembers
 
-Memory belongs to the receiving requirement. A link could expose the control visually. Two gates can read the same field with different memory settings.
+Memory belongs to the receiving requirement. **Once met** is the default. Authors can choose **While true** for a live comparison. Two gates can read the same field with different memory settings.
 
 Take a disguise described on one sheet by `Coat = red AND Badge = brass`.
 
 - **While true.** A note about how guards address uniformed couriers is eligible while both match. Taking off the coat makes it wait. Putting it back on restores eligibility. No close gate is needed.
-- **Once met.** A later witness can describe the complete disguise if both pieces were ever worn together. Qualification counts even if the guards' note never fired. A requirement that needs an actual firing can still test that separately.
+- **Once met.** A later witness can describe the complete disguise if both pieces were ever worn together. Qualification counts even if the guards' note never fired.
 
 Remembering each comparison independently would count wearing the coat yesterday and the badge today. Remembering the group requires both at once. Remembered qualifications rewind with the story.
-
-**Proposal.** Allow Else on a While true requirement. It would follow the current comparison each time the gate is checked. Decide what an unset input does before relying on Else. The write-triggered Else below has different timing.
 
 ## Choosing a route when a field is written
 
 A quest author asks the model to write the Outcome field when the quest concludes. WI Hero uses that write to choose what will await the player at the inn. The field prompt describes how to report the outcome. The mapping and both possible inn events stay out of the model's prompt while it writes the quest. The chosen event can enter the prompt when the player returns.
 
-An `if Outcome = success` branch takes a write matching `success`. Its `else` takes every other nonempty written status, including one the author never anticipated. The author only has to name the success case. Omitting Outcome leaves the routes alone, even if the field already holds a value. An explicit empty write tells WI Hero to hold the route decision.
+**Deferred proposal for tracker writes only.** An `if Outcome = success` branch takes a write matching `success`. Its `else` takes every other nonempty written status, including one the author never anticipated. The author only has to name the success case. Omitting Outcome leaves the routes alone, even if the field already holds a value. An explicit empty write tells WI Hero to hold the route decision.
 
-The [switch rework](switches-v2.md) gives the author a commitment parameter. A switch can lock the route chosen by the first nonempty write or allow later nonempty writes to choose a different route. In both modes the field keeps its latest value for other uses. Gate memory still belongs to each requirement.
+The [shelved switch proposal](switches-v2.md) considered a commitment parameter. A switch can lock the route chosen by the first nonempty write or allow later nonempty writes to choose a different route. In both modes the field keeps its latest value for other uses. Gate memory still belongs to each requirement.
 
 ## Receiving a numeric write
 
@@ -139,6 +141,11 @@ Report repairs, unexpected input and rejections alongside ordinary updates, appe
 
 ## Timing and checks before implementation
 
-Read a completed reply's writes together. The next generation checks the resulting values. Swapping the order of writes to different fields must never create a momentary qualification for a combined gate.
+An eligible user write can affect the reply to that message. Read the character's writes together once the reply is complete. The next generation sees the result.
 
-The shipped reader takes the last match per slot. Decide how repeated writes to one field work for append, list operations and deltas. Test editing, continuing, regenerating, swiping and rewinding. Reprocessing the same reply must not apply a change twice, and two distinct identical changes must both count. Prompt delivery, field lifetime, exact syntax and implementation order remain open.
+- **Replacement** uses the last match for the field. Three successive Gold writes of 120, 115 and 110 expose only 110 to gates.
+- **Append and list operations** apply every valid operation in message order. Gates see only the final result.
+
+All gates evaluate against the same snapshot of the updated values before any resulting state changes take effect. Swapping the order of writes to different fields cannot create a temporary match. A single write can both [close Search and qualify a follow-up](logic-v2.md#a-search-at-home).
+
+Test editing, continuing, regenerating, swiping and rewinding. Reprocessing the same reply must not apply a change twice, and two distinct identical changes must both count. Relative writes remain a proposal. Prompt delivery, field lifetime, exact syntax and implementation order remain open.

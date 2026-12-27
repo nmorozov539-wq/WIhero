@@ -62,3 +62,19 @@ test('a top-level wihero (the old build) is lost by the card round trip, which i
     const card = convertWorldInfoToCharacterBook('Book', { 0: { uid: 0, key: ['a'], wihero: { id: 'a' } } });
     assert.equal(convertCharacterBook(card).entries[0].wihero, undefined);
 });
+
+test('the first V2 write creates one inert portable manifest even in an imported card', () => {
+    const data = convertCharacterBook({ entries: [{ id: 0, keys: ['a'], enabled: true, content: 'Lore', extensions: {} }] });
+    writeConfig(data, 0, { id: 'hero', logic: {} });
+    writeConfig(data, 0, { id: 'hero', logic: { delay: 1 } });
+    assert.equal(Object.keys(data.entries).length, 2);
+    for (const book of [data, convertCharacterBook(data.originalData), convertCharacterBook(convertWorldInfoToCharacterBook('B', data.entries))]) {
+        const manifest = book.entries[1];
+        assert.equal(manifest.disable, true);
+        assert.equal(manifest.constant, false);
+        assert.deepEqual(manifest.key, []);
+        assert.equal(manifest.content, '');
+        assert.deepEqual(manifest.extensions.wihero.logic.manifest, {});
+        assert.equal(book.entries[0].extensions.wihero.logic.delay, 1);
+    }
+});

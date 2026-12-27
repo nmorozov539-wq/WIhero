@@ -1,8 +1,9 @@
+import { decision } from '../engine/logic.js';
 // Preview (CONCEPTS 7, LAYOUT "Preview tab"): one pretend exchange checked against a book, nothing saved.
 // Every rule is the real engine's (D13): the turn runs through stateForScan, keepAtLoad, settleScan and advance
 // exactly as a chat does. Only keyword matching is our own, since ST's scan doesn't run here (BUILD_SPEC 10).
 // Pure: no DOM, no SillyTavern.
-import { advance, baseState, chooseMask, holdingKeys, keepAtLoad, keywordOnSide, opensMet, settleScan, stateForScan } from '../engine/turn.js';
+import { advance, aliasRequest, baseState, chooseMask, holdingKeys, keepAtLoad, keywordOnSide, opensMet, settleScan, stateForScan } from '../engine/turn.js';
 import { itemTime, rowMet, waitTime } from '../engine/rows.js';
 import { FIELD, isGreetingStateKey } from '../engine/model.js';
 import { parseRegex, phraseMatcher } from '../engine/util.js';
@@ -138,6 +139,7 @@ function blockedWhy(node, state, chat, model, words, issues) {
         const issue = issues.find(i => i.stKey === node.stKey && !i.warning && i.blocking !== false);
         return issue ? `it has a problem: ${issue.message}` : 'it has a problem';
     }
+    if (node.logic !== undefined) return 'its effective state is ' + decision(node, state).text;
     const closed = state.closed[node.key];
     if (closed) {
         if (closed.at >= chat.length) {
@@ -168,6 +170,10 @@ function blockedWhy(node, state, chat, model, words, issues) {
  */
 function scanTurn({ entries, model, chat, opts, globals, words, current = chat.length - 1, filterContext = {}, filterHost = 'modern' }) {
     const state = stateForScan(chat, model, opts);
+    if (model.logic?.length) entries = entries.map(entry => {
+        const alias = aliasRequest(entry, model.byStKey.get(stKeyOf(entry)), state, chat, globals);
+        return alias ? { ...entry, constant: true } : entry;
+    });
     const results = new Map();
     const activated = [];
     const byKey = new Map(entries.map(e => [stKeyOf(e), e]));
@@ -234,7 +240,7 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
     for (const entry of entries) {
         const k = stKeyOf(entry);
         const node = model.byStKey.get(k);
-        if (node?.moment) continue; // a Moment is never sent: its phrases are shown as its own highlights
+        if (node?.moment || node?.functional) continue; // a Moment is never sent: its phrases are shown as its own highlights
         const { text, match, how } = scanOf(entry);
         if (!how) continue;
         const base = { how, phrase: match?.k ?? null, at: match?.at ?? null, seen: match?.seen ?? [] };
@@ -415,7 +421,7 @@ export function runPreview({ entries, model, base = [], greeting = null, renamed
     const changes = [];
     const change = (family, text, key, when, cause = key) => changes.push({ family, text, key, stKey: byState(key), when, cause });
     for (const [key, c] of Object.entries(next.closed)) {
-        if (working.closed[key]) continue;
+        if (working.closed[key] || c.by === 'moment') continue;
         const name = words.label(key);
         const m = /^(switch|closesFor):(.+)$/.exec(c.by);
         const thisTurn = t1.victims.has(key);
@@ -425,11 +431,12 @@ export function runPreview({ entries, model, base = [], greeting = null, renamed
         else change('close', `${name} closes: its Closes when is met`, key, when);
     }
     // Moments that happen (CONCEPTS 3.13): said in your message, this turn; said in the reply, from the next message.
+    const occurred = (s, n) => n.logic ? s.logic?.[n.key]?.occurred !== undefined : (s.fired[n.key] ?? 0) > 0;
     const { state: atStart } = baseState(chatGen, model, opts);
     for (const node of model.nodes.values()) {
-        if (!node.moment || (atStart.fired[node.key] ?? 0) > 0) continue;
-        if ((working.fired[node.key] ?? 0) > 0) change('moment', `${words.label(node.key)} happened`, node.key, 'This turn');
-        else if ((next.fired[node.key] ?? 0) > 0) change('moment', `${words.label(node.key)} happened, in the reply`, node.key, 'From the next message');
+        if (!node.moment || occurred(atStart, node)) continue;
+        if (occurred(working, node)) change('moment', `${words.label(node.key)} happened`, node.key, 'This turn');
+        else if (occurred(next, node)) change('moment', `${words.label(node.key)} happened, in the reply`, node.key, 'From the next message');
     }
     for (const key of Object.keys(next.holding)) {
         if (working.holding[key]) continue;
@@ -524,9 +531,9 @@ export function runPreview({ entries, model, base = [], greeting = null, renamed
                 const state = side === 'user' ? working : next;
                 let ok = false;
                 let why;
-                if ((before.fired[node.key] ?? 0) > 0) why = `${name} already happened earlier in the chat`;
+                if (occurred(before, node)) why = `${name} already happened earlier in the chat`;
                 else if (!sideOk) why = node.moment.by === 'user' ? `only your words make ${name} happen, and this was in the reply` : `only the character's words make ${name} happen, and this was in your message`;
-                else if ((state.fired[node.key] ?? 0) > 0) { ok = true; why = side === 'user' ? `${name} happens` : `${name} happens, from the next message`; }
+                else if (occurred(state, node)) { ok = true; why = side === 'user' ? `${name} happens` : `${name} happens, from the next message`; }
                 else why = `${name} isn't armed yet: what it waits for hasn't happened`;
                 for (const h of found) hits[side].push({ ...h, stKey: node.stKey, lock: phrase, close: false, ok, why, moment: true });
             }

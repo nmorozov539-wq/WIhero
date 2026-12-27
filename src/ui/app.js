@@ -313,7 +313,7 @@ export function createApp(deps) {
         if (c.groupId || !library.chatOpen?.()) return null;
         return c.characters?.[c.characterId] ?? null;
     };
-    const buildBookModel = (entries, opts = {}) => buildModel(entries, { greetingFp, ...opts });
+    const buildBookModel = (entries, opts = {}) => buildModel(entries, { greetingFp, user: ctx().name1, ...opts });
     const modelOf = (book, data) => {
         const own = library.peek(book) === data;
         const kept = own ? models.get(data) : null;
@@ -322,7 +322,7 @@ export function createApp(deps) {
         const active = S.mode === 'hero' ? greetingSelection(book)?.character ?? null : openCharacter();
         const activeAvatar = active?.avatar ?? null;
         const greets = greetingSignature(active, getStringHash);
-        if (kept && kept.book === book && kept.version === library.bookVersion(book) && kept.greets === greets && kept.avatar === activeAvatar) return kept.model;
+        if (kept && kept.book === book && kept.version === library.bookVersion(book) && kept.greets === greets && kept.avatar === activeAvatar && kept.user === ctx().name1) return kept.model;
         const at = perf.begin('model');
         const model = buildBookModel(entriesOf(data).map(e => ({ ...e, world: book })), { activeAvatar });
         perf.end(at);
@@ -332,7 +332,7 @@ export function createApp(deps) {
         if (own) {
             // The canvas's entry side changes with the model, not with an inspector tap; build it here once.
             model.canvasElementSig = canvasElementSig(canvasElements(book, data, model, e => folderOf(settings, book, e)));
-            models.set(data, { book, version: library.bookVersion(book), greets, avatar: activeAvatar, model });
+            models.set(data, { book, version: library.bookVersion(book), greets, avatar: activeAvatar, user: ctx().name1, model });
         }
         return model;
     };

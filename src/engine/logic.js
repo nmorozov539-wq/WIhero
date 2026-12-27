@@ -1,0 +1,154 @@
+import { displayValue, fieldValue, readFields } from './fields.js';
+
+const participating = status => status === 'open' || status === 'waiting';
+const normalize = value => String(value).trim().replace(/\.$/, '').trim().toLowerCase();
+function compare(ref, raw) {
+    if (raw === '') return false;
+    const convert = ref.field.numeric ? Number : normalize;
+    const a = convert(raw), b = convert(ref.value);
+    switch (ref.op) {
+        case '=': return a === b;
+        case '!=': return a !== b;
+        case '>': return a > b;
+        case '>=': return a >= b;
+        case '<': return a < b;
+        case '<=': return a <= b;
+    }
+}
+
+export function decision(node, state) {
+    const record = state.logic?.[node.key];
+    const status = node.blocked ? 'blocked' : record?.status ?? 'blocked';
+    return { status, mask: participating(status) ? record.mask ?? null : null, text: record?.reason ?? status };
+}
+
+// Evaluate a complete message. Resolve availability first, then commit irreversible effects
+// together. Repeat only when a closure or occurrence supplies a new fact.
+function resolve(state, model, greeting, message, at, tick) {
+    const records = state.logic;
+    const nodes = model.logic;
+    const met = (gate, record, statuses) => !gate || (gate.memory && record.memory[gate.memory]) ||
+        gate.rows.some(row => row.every(r => {
+            if (r.greeting) return r.valid && greeting === r.greeting;
+            if (r.moment) return records[r.moment].occurred !== undefined && statuses.get(r.moment) === 'closed';
+            const status = statuses.get(r.key);
+            return r.field ? status === 'open' && compare(r, fieldValue(state, r.field)) : status === r.state;
+        }));
+    const fixed = n => n.blocked ? 'blocked' : n.off ? 'off' : state.closed[n.key] ? 'closed' : null;
+    const inherited = (n, statuses) => {
+        const parent = statuses.get(n.parent);
+        if (parent === 'blocked' || n.blocked) return 'blocked';
+        if (parent === 'off' || n.off) return 'off';
+        if (parent === 'closed' || state.closed[n.key]) return 'closed';
+        return parent === 'waiting' ? 'waiting' : null;
+    };
+    const unstable = new Set();
+    // The first observation after writes uses the previous effective states. An outcome
+    // remains visible to every receiver even if another field just ended the scene.
+    const before = message && new Map(nodes.map(n => [n.key, records[n.key].status]));
+    const retire = new Set();
+    if (before) for (const n of nodes) {
+        const rec = records[n.key];
+        if (!participating(rec.status)) continue;
+        if (n.until && met(n.until, rec, before)) retire.add(n.key);
+        const remember = gate => {
+            if (gate?.memory && met(gate, rec, before)) rec.memory[gate.memory] = true;
+        };
+        remember(n.when);
+        for (const m of n.masks) remember(m.gate);
+        for (const a of n.aliases) remember(a.gate);
+        for (const f of n.fields.values()) remember(f.teachGate);
+    }
+    for (;;) {
+        const statuses = new Map(nodes.map(n => [n.key, fixed(n) ?? 'waiting']));
+        // Publish each wave together. Only direct consumers of a change need another check.
+        let pending = nodes;
+        for (let pass = 0; pending.length; pass++) {
+            const changes = new Map();
+            for (const n of pending) {
+                const rec = records[n.key];
+                const stopped = inherited(n, statuses);
+                const ready = !stopped && met(n.when, rec, statuses);
+                const elapsed = (rec.elapsed ?? 0) + (tick && rec.elapsed !== undefined ? 1 : 0);
+                const status = unstable.has(n.key) ? 'blocked' : stopped || (ready && elapsed >= (n.logic.delay ?? 0) ? 'open' : 'waiting');
+                if (statuses.get(n.key) !== status) changes.set(n.key, status);
+            }
+            const consumers = new Set();
+            for (const [key, status] of changes) {
+                if (pass > 2 * nodes.length) unstable.add(key);
+                statuses.set(key, unstable.has(key) ? 'blocked' : status);
+                for (const n of model.consumers.get(key) ?? []) consumers.add(n);
+            }
+            pending = [...consumers];
+        }
+        const closing = [];
+        for (const node of nodes) {
+            const rec = records[node.key];
+            rec.status = statuses.get(node.key);
+            delete rec.reason;
+            if (unstable.has(node.key)) rec.reason = 'unstable dependency: ' + [...unstable].join(' → ');
+            if (rec.status === 'waiting' && statuses.get(node.parent) === 'waiting') rec.reason = 'waiting for ' + node.parent;
+            if (!participating(rec.status)) {
+                if (rec.status === 'off') delete rec.elapsed;
+                continue;
+            }
+            const qualify = gate => {
+                if (!met(gate, rec, statuses)) return false;
+                if (gate?.memory) rec.memory[gate.memory] = true;
+                return true;
+            };
+            const ready = qualify(node.when) && !inherited(node, statuses);
+            if (node.logic.delay) {
+                if (!ready) delete rec.elapsed;
+                else rec.elapsed = Math.min(node.logic.delay, (rec.elapsed ?? 0) + (tick && rec.elapsed !== undefined ? 1 : 0));
+            }
+            rec.mask = null;
+            for (const m of node.masks) if (qualify(m.gate)) rec.mask = m.name;
+            rec.aliases = [];
+            for (const [i, a] of node.aliases.entries()) {
+                if (qualify(a.gate) && statuses.get(a.pack) === 'open' && rec.status === 'open') rec.aliases.push(i);
+            }
+            rec.teach = [];
+            for (const f of node.fields.values()) if (qualify(f.teachGate)) rec.teach.push(f.key);
+            if (retire.has(node.key) || (node.until && qualify(node.until))) closing.push([node.key, 'closeGate']);
+            else if (node.moment && rec.status === 'open' && message &&
+                (!node.moment.by || node.moment.by === (message.is_user ? 'user' : 'char')) &&
+                node.matches.some(matches => matches(message.mes))) closing.push([node.key, 'moment']);
+        }
+        if (!closing.length) break;
+        tick = false;
+        for (const [key, by] of closing) {
+            state.closed[key] = { at, by, wasHolding: false };
+            if (by === 'moment') records[key].occurred = at;
+        }
+    }
+}
+
+export function scanLogic(state, model, chat, index, greeting) {
+    if (!model.logic?.length) return;
+    state.logic ??= {};
+    state.fieldEvents = [];
+    state.opening = greeting ?? null;
+    for (const n of model.logic) state.logic[n.key] ??= { memory: {}, values: {} };
+    resolve(state, model, greeting, null, index, false);
+    for (let i = index + 1; i < chat.length; i++) {
+        const m = chat[i];
+        if (!m || m.is_system || (!m.is_user && i !== 0)) continue;
+        readFields(state, model, m);
+        resolve(state, model, greeting, m, i, false);
+    }
+}
+
+export function advanceLogic(next, model, reply, at) {
+    if (!model.logic?.length || !reply || reply.is_system || reply.is_user) return;
+    readFields(next, model, reply);
+    resolve(next, model, next.opening, reply, at, true);
+}
+
+export function renderFields(node, state, mask) {
+    const text = node.masks.find(m => m.name === mask)?.content ?? node.logic.text ?? node.content;
+    return text.replace(/{{field:([\w.:-]+)}}/g, (raw, id) => {
+        const f = node.fields.get(id);
+        return f ? displayValue(fieldValue(state, f)) : raw;
+    });
+}

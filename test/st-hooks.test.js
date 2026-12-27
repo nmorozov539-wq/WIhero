@@ -695,3 +695,43 @@ test('Catch Up follows the wired host format for legacy tags and modern arrays',
     const onModern = await runArray(true);
     assert.equal(onModern.fired['Book/probe'], undefined);
 });
+
+test('Logic V2 checks aliases and teaching after the user speaks, then replays an edited reply', async () => {
+    const row = (uid, id, logic, extra = {}) => ({ uid, world: 'V2', key: [], content: '', disable: true, extensions: { wihero: { id, logic } }, ...extra });
+    const st = new FakeST([
+        row(1, 'manifest', { manifest: { teach: { on: true } } }),
+        row(2, 'start', { moment: true }, { key: ['consult'] }),
+        row(3, 'pack', { pack: true, when: [{ moment: 'start' }] }),
+        row(4, 'doctor', {
+            aliases: [{ pack: 'pack', permanent: true }],
+            fields: [{ id: 'mood', label: 'Mood', start: 'calm', teachWhen: [{ id: 'pack', state: 'open' }] }],
+        }, { disable: false, content: 'Doctor is {{field:mood}}' }),
+    ]);
+    await st.hooks.loadModel();
+    assert.deepEqual(await st.send('consult', '[Mood: happy]'), [4]);
+    assert.deepEqual(st.prompts[0], ['Doctor is calm']);
+    assert.match(st.extensionText, /Mood/);
+    st.chat.at(-1).mes = '[Mood: sad]';
+    await st.hooks.onMessageEdited(st.chat.length - 1);
+    await st.send('again');
+    assert.deepEqual(st.prompts[1], ['Doctor is sad']);
+    st.reject.add('V2.4');
+    assert.deepEqual(await st.send('again'), []);
+    assert.deepEqual(st.forceEvents, [['V2.4']]);
+});
+
+test('a continuation counts each V2 request but replays the combined reply only once', async () => {
+    const st = new FakeST([{ ...e(0, 'road', { id: 'road', logic: {
+        fields: [{ id: 'log', label: 'Log', append: true }],
+    } }), constant: true }]);
+    await st.send('road', '[Log: A]');
+    for (const suffix of ['B', 'C']) {
+        await st.hooks.onGenerationStarted('continue', {}, false);
+        const entries = st.sorted();
+        st.hooks.onWorldInfoActivated(entries);
+        st.chat.at(-1).mes += '[Log: ' + suffix + ']';
+        st.hooks.onMessageReceived(st.chat.length - 1);
+    }
+    assert.equal(st.state.fired['Book/road'], 3);
+    assert.equal(st.state.logic['Book/road'].values['Book/road|f:log'], 'ABC');
+});

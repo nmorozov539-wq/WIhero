@@ -141,6 +141,11 @@ export function compileSyntax(syntax, slots) {
         }
     };
     return {
+        matches(text) {
+            const matches = [];
+            each(text, (slot, m) => matches.push([normLabel(slot.label), m[2].trim(), m.index]));
+            return matches.sort((a, b) => a[2] - b[2]);
+        },
         read(text) {
             // The last match in the message wins: matches are applied in the order they appear.
             const found = [];
@@ -281,8 +286,8 @@ export function instruction(tracker, open, values) {
     if (!open.length) return '';
     const lines = open.map(s => {
         // Cleared or never written, a written main's own text is its value (the start value).
-        const v = values.get(s.key) || s.start || '';
-        const notes = [s.describe ? s.describe.replace(/[.\s]+$/, '') : '', s.shape === 'line' && v ? `now ${v}` : ''].filter(Boolean);
+        const v = s.field ? values.get(s.key) : values.get(s.key) || s.start || '';
+        const notes = [s.list ? 'write + item to add or - item to remove, one per line' : s.append ? 'write only the addition' : '', s.describe ? s.describe.replace(/[.\s]+$/, '') : '', s.shape === 'line' && v ? `now ${v}` : ''].filter(Boolean);
         const form = sample(tracker.syntax, s, s.shape === 'block' ? '(value, any number of lines)' : '(value)');
         return `${form}${notes.length ? `\n  (${notes.join('; ')})` : ''}`;
     });

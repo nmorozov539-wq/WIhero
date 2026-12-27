@@ -24,6 +24,7 @@ export function readState(value, { at = -1, keyOfId = id => id, renamed = {} } =
     if (value.v === STATE_VERSION) {
         state = {
             v: STATE_VERSION,
+            ...(isObject(value.logic) ? { logic: object(value.logic), opening: value.opening, fieldEvents: structuredClone(value.fieldEvents ?? []) } : {}),
             at: Number.isInteger(value.at) ? value.at : at,
             fired: object(value.fired),
             firstAt: object(value.firstAt),
@@ -95,6 +96,9 @@ function renameBooks(state, renamed) {
     return {
         ...state,
         renamed: { ...renamed },
+        ...(state.logic ? { logic: Object.fromEntries(Object.entries(state.logic).map(([k, r]) =>
+            [map(k), { ...r, values: keys(r.values), teach: r.teach?.map(map) }])),
+            fieldEvents: state.fieldEvents.map(e => ({ ...e, key: map(e.key) })) } : {}),
         fired: keys(state.fired), firstAt: keys(state.firstAt), lastAt: keys(state.lastAt),
         closed: keys(state.closed), holding: keys(state.holding), latches: latch(state.latches), baseline: keys(state.baseline),
         masks: { closed: keys(state.masks.closed), pick: keys(state.masks.pick) },

@@ -1,8 +1,9 @@
+import { displayValue, fieldValue, listeners } from './engine/fields.js';
 // The ST side of one turn (BUILD_SPEC 6): reads ST's events, calls the engine, applies its decisions to ST's
 // entry lists and activated Map. SillyTavern is reached only through `ctx()` and the `st` functions passed in,
 // so this can be tested with a stand-in.
 import { buildModel, FIELD, rawConfig, stKey } from './engine/model.js';
-import { advance, baseState, rereadReply, slotOpen, slotValues, entryStatus, holdingKeys, keepAtLoad, keywordOnSide, settleScan, stateForScan } from './engine/turn.js';
+import { advance, aliasRequest, baseState, rereadReply, slotOpen, slotValues, entryStatus, holdingKeys, keepAtLoad, keywordOnSide, settleScan, stateForScan } from './engine/turn.js';
 import { pickMask, reopen, setSlot } from './engine/manual.js';
 import { readState } from './engine/state.js';
 import { instruction } from './engine/written.js';
@@ -109,11 +110,12 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         // greeting fingerprint are part of it: a chat switch or a same-length greeting edit rebuilds the model.
         const who = character();
         const avatar = activeAvatar();
-        const sig = JSON.stringify(entries.filter(e => rawConfig(e) != null).map(modelInput))
+        const user = ctx().name1;
+        const sig = JSON.stringify(user) + JSON.stringify(entries.filter(e => rawConfig(e) != null).map(modelInput))
             + `\n${avatar === null ? '\u0000no-avatar' : avatar}\n${greetingSignature(who, st.getStringHash)}`;
         if (sig === signature) return;
         signature = sig;
-        model = buildModel(entries, { greetingFp, activeAvatar: avatar });
+        model = buildModel(entries, { greetingFp, activeAvatar: avatar, user });
     }
 
     const sticky = (type, intercepted = null) => {
@@ -133,20 +135,24 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
      * The trackers' instruction (TRACKERS 3.2): one system message in the chat at the books' depth, built from the
      * open slots of every book in WI Hero's own mode. Cleared when there is nothing to teach.
      */
-    function teach(chat, type) {
+    function teach(chat, type, working) {
         const c = ctx();
         if (typeof c.setExtensionPrompt !== 'function') return;
         // Only for replies that land in the chat: a quiet generation (/gen, a summary, an image prompt) or an
         // impersonation would otherwise write tracker lines into text that isn't a reply.
-        const books = active() && isCounted(type) ? [...(model.trackers?.values() ?? [])].filter(t => t.teach.on && t.reader) : [];
+        const books = active() && isCounted(type) ? [...model.trackers.values(), ...model.writers.values()].filter(t => t.teach.on && t.reader) : [];
         let text = '';
         let depth = Infinity;
         if (books.length) {
-            const state = stateForScan(chat, model, stateOptions(chat));
+            const state = working ?? stateForScan(chat, model, stateOptions(chat));
             const values = slotValues(model, state, chat);
             const parts = [];
             for (const t of books) {
-                const open = t.slots.filter(sl => !sl.bad && slotOpen(sl, state, chat, model));
+                const fields = model.writers.get(t.book) === t;
+                const open = fields
+                    ? [...listeners(t, state, 'char').values()].filter(f => f && state.logic[f.entryKey].teach.includes(f.key))
+                    : t.slots.filter(sl => !sl.bad && slotOpen(sl, state, chat, model));
+                if (fields) for (const f of open) values.set(f.key, displayValue(fieldValue(state, f)));
                 const part = instruction(t, open, values);
                 if (part) { parts.push(part); depth = Math.min(depth, t.teach.depth); }
             }
@@ -165,7 +171,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         // The same array ST turns into its World Info scan messages (after every interceptor has run).
         if (pending && pending.type === type) pending.messages = list;
         if (!active()) return;
-        const books = [...(model.trackers?.values() ?? [])].filter(t => t.teach.on && t.reader);
+        const books = [...model.trackers.values(), ...model.writers.values()].filter(t => t.teach.on && t.reader);
         if (!books.length) return;
         for (let i = 0; i < list.length; i++) {
             const m = list[i];
@@ -229,6 +235,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         // ST skips timed effects on dry runs, and a dry run never has a pending turn.
         const held = pending ? sticky(pending.type, pending.messages) : new Set();
         if (pending) Object.assign(pending, { working, chat, sticky: held });
+        if (pending && model.writers.size) teach(chat, pending.type, working);
         for (const list of Object.values(lore ?? {})) {
             if (!Array.isArray(list)) continue;
             for (let i = list.length - 1; i >= 0; i--) {
@@ -263,6 +270,13 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         // there is a genuinely new rider. ST still decides whether it activates (budget, filters, groups).
         let attempts = scanAttempts.get(map);
         if (!attempts) { attempts = new Set(); scanAttempts.set(map, attempts); }
+        // The user message is present now. An alias can request the original once,
+        // through the same bounded ST pass as a rider, including native budget checks.
+        for (const entry of model.logic.length ? args.sortedEntries ?? [] : []) {
+            const k = stKey(entry);
+            if (map.has(k) || attempts.has(k)) continue;
+            if (aliasRequest(entry, model.byStKey.get(k), working, chat, globals)) out.force.push(k);
+        }
         const riders = [];
         for (const k of out.force) {
             if (attempts.has(k)) continue;
@@ -329,6 +343,18 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         let fired = turn.fired;
         if (turn.type === 'continue') fired = [...new Set([...(message.extra?.[FIELD]?.round ?? []), ...fired])];
         const next = advance(turn.working, { fired, victims: turn.victims }, model, chat.slice(0, mesId + 1), mesId);
+        // A continue is one combined message for writes and Delay, but each request
+        // has its own activation list. Legacy firing gates still count the union.
+        const prior = turn.type === 'continue' && message.extra?.[FIELD];
+        if (prior && model.logic.length) {
+            const sentNow = new Set(turn.fired);
+            for (const n of model.logic) {
+                if (prior.lastAt?.[n.key] !== mesId) continue;
+                next.fired[n.key] = prior.fired[n.key] + Number(sentNow.has(n.stKey));
+                next.firstAt[n.key] = prior.firstAt[n.key];
+                next.lastAt[n.key] = mesId;
+            }
+        }
         writeSnapshot(message, next);
         onChange();
     }
@@ -348,8 +374,8 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         return true;
     }
 
-    const reopenEntry = key => editState((state, now) => reopen(state, key, now));
-    const pickEntryMask = (key, name) => editState(state => pickMask(state, key, name));
+    const reopenEntry = key => model.nodes.get(key)?.logic !== undefined ? Promise.resolve(false) : editState((state, now) => reopen(state, key, now));
+    const pickEntryMask = (key, name) => model.nodes.get(key)?.logic !== undefined ? Promise.resolve(false) : editState(state => pickMask(state, key, name));
     /** Sets a tracker's value by hand, or clears it (no text), from the latest message on (TRACKERS 2.3). */
     const setSlotValue = (key, text) => editState((state, now) => setSlot(state, key, text, now - 1));
 
@@ -361,7 +387,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
 
     /** An edit of the latest reply reads its trackers again (TRACKERS 2.4); older edits change nothing. */
     async function onMessageEdited(mesId) {
-        if (!active() || !model.slots?.size) return;
+        if (!active() || (!model.slots?.size && !model.logic.length)) return;
         const chat = ctx().chat ?? [];
         const id = Number(mesId);
         const message = chat[id];
@@ -460,7 +486,10 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
                 lastRound: state.round.includes(node.stKey),
             };
         });
-        return { rows, issues: model.issues, enabled: settings.enabled, from: index, roundSize: state.round.length, gap: gap() };
+        const runtimeIssues = model.logic.filter(n => state.logic[n.key].reason?.startsWith('unstable dependency')).map(n => ({
+            key: n.key, stKey: n.stKey, book: n.book, id: n.id, label: n.label, message: state.logic[n.key].reason,
+        }));
+        return { rows, issues: runtimeIssues.length ? [...model.issues, ...runtimeIssues] : model.issues, enabled: settings.enabled, from: index, roundSize: state.round.length, gap: gap() };
     }
 
     return {

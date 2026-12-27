@@ -1,3 +1,4 @@
+import { compileLogic } from './logic-model.js';
 // The model: every book's story logic reduced to open rules and close rules per entry.
 // Pure, no SillyTavern imports. See docs/archive/spec/BUILD_SPEC.md sections 2–3 and docs/archive/spec/CONCEPTS.md 3 and 5.
 import { canonical, clone, getStringHash, isObject } from './util.js';
@@ -143,7 +144,7 @@ export function normalize(raw, reread = false) {
     return result;
 }
 
-const FIELDS = ['id', 'gate', 'gatesFor', 'closeGate', 'closesFor', 'glue', 'switch', 'masks', 'packs', 'once', 'by', 'gatedBy', 'moment', 'dice', 'note', 'written'];
+const FIELDS = ['logic', 'id', 'gate', 'gatesFor', 'closeGate', 'closesFor', 'glue', 'switch', 'masks', 'packs', 'once', 'by', 'gatedBy', 'moment', 'dice', 'note', 'written'];
 /** What a Moment can't take (CONCEPTS 3.13): it sends nothing, so nothing that shapes what is sent. */
 const NOT_ON_MOMENT = { glue: 'glue', masks: 'masks', once: 'Once', switch: 'a switch', closeGate: 'Closes when', dice: 'dice', written: 'written text' };
 
@@ -216,6 +217,13 @@ export function buildModel(entries, options = {}) {
         const ids = books.get(node.book);
         if (!ids.has(node.id)) ids.set(node.id, []);
         ids.get(node.id).push(node);
+        if (config.logic !== undefined) {
+            node.logic = config.logic;
+            node.phrases = Array.isArray(entry.key) ? entry.key.filter(k => typeof k === 'string' && k.trim()) : [];
+            if (Object.keys(config).some(k => !['id', 'logic'].includes(k))) report(node, 'cannot mix legacy and V2 rules on one entry');
+            node.config = { id: node.id, logic: node.logic };
+            continue;
+        }
         if (config.packs !== undefined) {
             if (!Array.isArray(config.packs) || config.packs.some(p => typeof p !== 'string' || !PACK_PATTERN.test(p))) report(node, 'packs must be a list of names');
             else node.packs = [...new Set(config.packs)];
@@ -603,6 +611,7 @@ export function buildModel(entries, options = {}) {
             if (first) report(node, `its Closes when is always met before Waits for row ${JSON.stringify(row.raw)} is, so that row can never let it fire`, { warning: true });
         }
     }
+    const v2 = compileLogic(nodes, options, report, greetingInfo);
     for (const info of greetings.values()) {
         const g = { key: info.key, stKey: null, book: info.book, id: null, label: info.ref.name || info.ref.char, blocked: false };
         if (info.problem) report(g, `${info.problem}: it doesn't fire until it is re-picked`, { blocking: false });
@@ -611,7 +620,7 @@ export function buildModel(entries, options = {}) {
 
     const { slots, trackers } = buildTrackers(nodes, report);
     // The avatar the greeting refs were compiled for: undefined when the caller did not filter, null for no character.
-    return { nodes, byStKey, issues, packs, switches, riders, greetings, slots, trackers, activeAvatar: hasActiveAvatar ? activeAvatar : undefined };
+    return { ...v2, nodes, byStKey, issues, packs, switches, riders, greetings, slots, trackers, activeAvatar: hasActiveAvatar ? activeAvatar : undefined };
 }
 
 /**

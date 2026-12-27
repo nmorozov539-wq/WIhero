@@ -1,3 +1,4 @@
+import { advanceLogic, decision, renderFields, scanLogic } from './logic.js';
 // One chat turn: the state a scan uses, what may fire, settling the scan, and the snapshot after the reply.
 // Pure: data in, decisions out. The ST side (src/st-hooks.js) applies them. See BUILD_SPEC 6.
 import { FIELD, GREETINGS } from './model.js';
@@ -127,7 +128,8 @@ function applyCloses(state, model, chat, at) {
  * @param {object[]} chat The chat as this generation sees it (a swipe's replaced reply left out).
  */
 export function stateForScan(chat, model, options = {}) {
-    const { state } = baseState(chat, model, options);
+    const { state, index } = baseState(chat, model, options);
+    scanLogic(state, model, chat, index, options.greeting);
     const texts = newestTexts(chat);
     latchLocks(state, model, chat, texts);
     happenMoments(state, model, chat, texts);
@@ -229,6 +231,7 @@ export function writtenText(node, maskName, values, model = null) {
 
 /** Whether an entry's open rules are met: its gate (any row) and every Gates for aimed at it. */
 export function opensMet(node, state, chat, model, extra = {}) {
+    if (node.logic !== undefined) return decision(node, state).status === 'open';
     const ctx = { state, chat, greetingOk: greetingOk(model), ...extra };
     if (node.opens.rows.length && !anyRowMet(node.opens.rows, ctx)) return false;
     return node.opens.all.every(item => itemTime(item, ctx) !== null);
@@ -248,6 +251,7 @@ export function mayFire(node, state, chat, model) {
 export function keepAtLoad(entry, model, state, chat, sticky) {
     const node = model.byStKey.get(`${entry.world}.${entry.uid}`);
     if (!node) return true;
+    if (node.logic !== undefined) return !node.functional && decision(node, state).status === 'open';
     if (node.moment) return false; // it sends nothing (stored off; this covers one switched on by hand)
     if (sticky?.has(node.stKey)) return true;
     if (node.blocked || !node.key || state.closed[node.key]) return false;
@@ -283,7 +287,10 @@ export function settleScan(model, state, { activated, byDropped = new Set(), sti
     const nodeOf = k => model.byStKey.get(k);
     const drop = key => { if (!sticky.has(key)) out.drop.add(key); };
 
-    for (const k of activated) if (byDropped.has(k)) out.drop.add(k);
+    for (const k of activated) {
+        const node = nodeOf(k);
+        if (byDropped.has(k) || (node?.logic !== undefined && (node.functional || decision(node, state).status !== 'open'))) out.drop.add(k);
+    }
     const present = activated.filter(k => !out.drop.has(k));
     const inMap = new Set(present.map(k => nodeOf(k)?.key).filter(Boolean));
 
@@ -353,6 +360,7 @@ export function settleScan(model, state, { activated, byDropped = new Set(), sti
         if (!node) continue;
         const mask = node.masks?.length ? chooseMask(node, state, chat, model, safe, values) : null;
         if (node.masks?.length) out.masks.set(k, mask);
+        if (node.fields?.size || node.logic?.text !== undefined) out.text.set(k, renderFields(node, state, mask));
         if (node.written || node.masks?.some(m => m.written)) {
             const text = writtenText(node, mask, values, model);
             if (text !== undefined) out.text.set(k, text);
@@ -363,6 +371,7 @@ export function settleScan(model, state, { activated, byDropped = new Set(), sti
 
 /** The mask an entry injects now (its name), or null for main. `safe` are this turn's entries that fire. */
 export function chooseMask(node, state, chat, model, safe = new Set(), values = null) {
+    if (node.logic !== undefined) return decision(node, state).mask;
     const pick = state.masks.pick[node.key];
     if (pick !== undefined && pick !== null) return node.masks.some(m => m.name === pick) ? pick : null;
     const ctx = { state, chat, greetingOk: greetingOk(model), turnAt: chat.length };
@@ -393,6 +402,7 @@ export function chooseMask(node, state, chat, model, safe = new Set(), values = 
  */
 export function advance(working, pending, model, chat, mesId) {
     const next = structuredClone(working);
+    advanceLogic(next, model, chat[mesId], mesId);
     next.at = mesId;
     next.round = [...new Set(pending.fired ?? [])];
     const victims = pending.victims instanceof Map ? pending.victims : new Map(Object.entries(pending.victims ?? {}));
@@ -437,6 +447,16 @@ export function advance(working, pending, model, chat, mesId) {
  */
 export function rereadReply(snapshot, working, model, chat, mesId) {
     const next = structuredClone(snapshot);
+    if (model.logic?.length) {
+        next.logic = structuredClone(working.logic);
+        next.fieldEvents = structuredClone(working.fieldEvents);
+        next.opening = working.opening;
+        for (const n of model.logic) {
+            if (working.closed[n.key]) next.closed[n.key] = working.closed[n.key];
+            else delete next.closed[n.key];
+        }
+        advanceLogic(next, model, chat[mesId], mesId);
+    }
     for (const key of Object.keys(next.wrote ?? {})) {
         if (Number.isInteger(working.written?.[key])) next.written[key] = working.written[key];
         else delete next.written[key];
@@ -513,9 +533,10 @@ export function keywordOnSide(entry, chat, side, globals) {
 
 /**
  * What the panel shows for an entry now.
- * @returns {{ status: 'blocked' | 'closed' | 'holding' | 'open' | 'waiting', text: string, mask: string | null }}
+ * @returns {{ status: 'off' | 'blocked' | 'closed' | 'holding' | 'open' | 'waiting', text: string, mask: string | null }}
  */
 export function entryStatus(node, state, chat, model, values = null) {
+    if (node.logic !== undefined) return decision(node, state);
     if (node.moment) {
         if (node.blocked) return { status: 'blocked', text: 'has a problem', mask: null };
         return (state.fired[node.key] ?? 0) > 0 ? { status: 'happened', text: 'happened', mask: null } : { status: 'waiting', text: 'not yet', mask: null };
@@ -529,4 +550,17 @@ export function entryStatus(node, state, chat, model, values = null) {
     if (state.holding[node.key]) return { status: 'holding', text: 'holding', mask };
     if (opensMet(node, state, chat, model)) return { status: 'open', text: node.opens.rows.length || node.opens.all.length ? 'opened' : 'open', mask };
     return { status: 'waiting', text: 'waiting', mask };
+}
+
+// Alias requests join the original by ST key, preserving its hash and native timed effects.
+export function aliasRequest(entry, node, state, chat, globals) {
+    if (!node?.aliases?.length || decision(node, state).status !== 'open') return false;
+    for (const index of state.logic[node.key].aliases) {
+        const alias = node.aliases[index];
+        if (alias.permanent) return true;
+        if (!alias.keys) continue; // inheriting the original strategy adds no new path
+        const candidate = { ...entry, key: alias.keys };
+        if (['user', 'char'].some(side => keywordOnSide(candidate, chat, side, globals))) return true;
+    }
+    return false;
 }

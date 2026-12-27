@@ -4,10 +4,11 @@ Agreed work and investigations. Pick by topic. The order here carries no priorit
 
 ## Story logic
 
+The immediate goal is a usable [Logic V2 base](design/logic-v2.md). Use Puppet Game to check the presentation, Edith's configuration updates and Anouk's and Jiho's scenes. Defer [event pools](design/switches-v2.md#the-rotating-pool-concept) until the base works.
+
 - [ ] Implement [Trackers V2](design/tracker-porn.md). Resolve the outstanding timing questions with concrete chat examples.
-- [ ] Stress-test [pack relationships and state gates](design/logic-v2.md#questions-for-implementation) with overlapping restrictions, outside gates and circular dependencies.
-- [ ] Decide how [greeting gates and packs](design/logic-v2.md#greetings-and-packs) should handle shared lore, exclusive openings and alternative greetings.
-- [ ] Rework [switches and dice](design/switches-v2.md). Include the case where a roll permanently selects a path whose gate is still shut.
+- [ ] Stress-test [pack relationships and state gates](design/logic-v2.md#questions-for-implementation) with a single parent, a member’s own requirements, cross-pack gates and circular dependencies.
+- [ ] Verify [V2 greeting gates](design/logic-v2.md#greetings-and-packs) with two characters sharing an Alt number, group chats, broken references, alternative rows and unrestricted lore. Review migration of existing greeting links.
 - [ ] Try to reproduce the reported flash on a Permanent switch root. The first-reply roll itself is expected.
 
 ## Editor

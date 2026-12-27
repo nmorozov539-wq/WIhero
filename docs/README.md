@@ -13,6 +13,7 @@ For Riv and the agents working on WI Hero. Start with the question at hand.
 
 These describe the implementation. Add a page when we revisit a piece.
 
+- [Logic V2 runtime](mechanics/logic-v2.md) covers the opt-in book format and the Search example on this branch.
 - [Greetings](mechanics/greetings.md) covers the opening event, links, character selection and repairs.
 - [Trackers](mechanics/trackers.md) covers the current whole-slot writer, syntax, teaching and rewind.
 - [Catch up](mechanics/catch-up.md) covers replaying skipped replies and the limits of historical filter context.
@@ -21,9 +22,9 @@ These describe the implementation. Add a page when we revisit a piece.
 
 These are working discussions. A decision here can still be waiting for implementation.
 
-- [Logic V2](design/logic-v2.md) covers the four entry states, firing history, [state gates](design/logic-v2.md#gates-on-entries-and-packs) and [scenes as packs](design/logic-v2.md#scenes-and-packs).
+- [Logic V2](design/logic-v2.md) records [who owns each rule](design/logic-v2.md#objects-and-ownership), the four states, firing history, [single-parent packs](design/logic-v2.md#scenes-and-packs) and [masks and aliases](design/logic-v2.md#masks-and-aliases).
 - [Tracker porn](design/tracker-porn.md) explores writable fields and the conditions they feed.
-- [Switches and rotating pools](design/switches-v2.md) uses the tavern to explore commitment, event selection and firing budgets.
+- [Switches and rotating pools](design/switches-v2.md) preserves the shelved switch proposal and the tavern example for revisiting event pools after the base engine is usable.
 
 A sentence in the idea bank is enough to start. Move the detailed discussion into design when it needs space. When a change ships, update the relevant mechanics and remove the completed task. Keep the reason for a rejected idea in the bank.
 

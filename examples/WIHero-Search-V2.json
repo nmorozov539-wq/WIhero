@@ -1,0 +1,61 @@
+{
+    "entries": {
+        "0": {
+            "uid": 0, "comment": "WI Hero book manifest. Keep this entry disabled.",
+            "key": [], "keysecondary": [], "constant": false, "disable": true, "content": "", "order": 0, "position": 0,
+            "extensions": { "wihero": { "id": "manifest", "logic": { "manifest": { "teach": { "on": true, "depth": 1 } } } } }
+        },
+        "1": {
+            "uid": 1, "comment": "Moment · Start looking for Pip",
+            "key": ["look for Pip"], "keysecondary": [], "constant": false, "disable": true, "content": "", "order": 0, "position": 0,
+            "extensions": { "wihero": { "id": "begin", "logic": { "moment": true, "by": "user" } } }
+        },
+        "2": {
+            "uid": 2, "comment": "Pack · Search",
+            "key": [], "keysecondary": [], "constant": false, "disable": true, "content": "", "order": 0, "position": 0,
+            "extensions": { "wihero": { "id": "search", "logic": {
+                "pack": true,
+                "when": [{ "moment": "begin" }],
+                "until": [
+                    [{ "id": "report", "field": "result", "value": "found" }],
+                    [{ "id": "report", "field": "result", "value": "gave up" }]
+                ]
+            } } }
+        },
+        "3": {
+            "uid": 3, "comment": "Search report",
+            "key": [], "keysecondary": [], "constant": true, "disable": false, "order": 100, "position": 0,
+            "content": "Pip is a missing kitten. The search is underway.",
+            "extensions": { "wihero": { "id": "report", "logic": {
+                "parent": "search",
+                "text": "Pip is a missing kitten. The search is {{field:result}}.",
+                "fields": [{
+                    "id": "result", "label": "Outcome", "start": "underway",
+                    "prompt": "Report found only when Pip has been discovered, or gave up when the search is abandoned",
+                    "teachWhen": [{ "id": "search", "state": "open" }], "live": true
+                }]
+            } } }
+        },
+        "4": {
+            "uid": 4, "comment": "Anouk",
+            "key": ["Anouk"], "keysecondary": [], "constant": false, "disable": false, "order": 99, "position": 0,
+            "content": "Anouk lives upstairs.",
+            "extensions": { "wihero": { "id": "anouk", "logic": {
+                "aliases": [{ "pack": "search", "permanent": true }],
+                "masks": [{ "name": "Helping", "content": "Anouk kneels beside the wardrobe with a flashlight.", "when": [{ "id": "search", "state": "open" }], "live": true }]
+            } } }
+        },
+        "5": {
+            "uid": 5, "comment": "Bed clue",
+            "key": ["bed"], "keysecondary": [], "constant": false, "disable": false, "order": 98, "position": 0,
+            "content": "A scrap of red yarn trails under the bed.",
+            "extensions": { "wihero": { "id": "bed", "logic": { "parent": "search" } } }
+        },
+        "6": {
+            "uid": 6, "comment": "Pip is safe",
+            "key": [], "keysecondary": [], "constant": true, "disable": false, "order": 100, "position": 0,
+            "content": "Pip is safe. His collar bears a tiny engraved address.",
+            "extensions": { "wihero": { "id": "success", "logic": { "when": [{ "id": "report", "field": "result", "value": "found" }] } } }
+        }
+    }
+}

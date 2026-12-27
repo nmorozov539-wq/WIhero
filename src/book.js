@@ -22,6 +22,26 @@ export function writeConfig(data, uid, config) {
             delete target.extensions[FIELD];
         }
     }
+    if (config?.logic && !config.logic.manifest) ensureManifest(data);
+}
+
+/** Portable book settings live in metadata only, even if the native disable switch is flipped. */
+function ensureManifest(data) {
+    if (Object.values(data.entries).some(e => rawConfig(e)?.logic?.manifest)) return;
+    let uid = 0;
+    const originals = data.originalData?.entries;
+    while (Object.hasOwn(data.entries, uid) || originals?.some?.(e => e.id === uid || e.uid === uid)) uid++;
+    const comment = 'WI Hero book manifest. Keep this entry disabled.';
+    const id = uniqueId('wihero-manifest', bookIds(data));
+    data.entries[uid] = {
+        uid, comment, content: '', key: [], keysecondary: [], constant: false, vectorized: false,
+        disable: true, order: 0, position: 0, displayIndex: uid, selective: true,
+    };
+    if (Array.isArray(originals)) originals.push({
+        id: uid, comment, content: '', keys: [], secondary_keys: [], constant: false,
+        enabled: false, insertion_order: 0, position: 'before_char', selective: true,
+    });
+    writeConfig(data, uid, { id, logic: { manifest: {} } });
 }
 
 /**

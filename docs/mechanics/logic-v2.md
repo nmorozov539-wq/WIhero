@@ -1,0 +1,49 @@
+# Logic V2 runtime
+
+This is the opt-in format for the engine on this branch. See the [design](../design/logic-v2.md) for the authoring decisions. The current editor still writes legacy pieces. Keep the two formats separate on each entry. No migration runs on load.
+
+## Try Search
+
+Import [WIHero-Search-V2.json](../../examples/WIHero-Search-V2.json) as a World Info book, enable it in a fresh chat with WI Hero active and say “I look for Pip under the bed.” Anouk helps, the bed clue can match, and the model receives an Outcome instruction. Anouk's original keyword remains usable outside Search.
+
+A reply containing `[Outcome: found]` ends Search and unlocks the address on Pip's collar. Swipe that reply to one without a write and Search stays open. A reply with `[Outcome: gave up]` ends the search without the address. You can also send the write yourself to affect the immediate generation. The original book stays unchanged.
+
+## Book format
+
+Each object has a book-local ID and a `logic` object under `extensions.wihero`. A plain `{ "id": "road", "logic": {} }` uses the ordinary ST disable switch and starts Open when enabled. Its ST keywords or Permanent setting still determine whether it is requested.
+
+| Setting in logic | Meaning |
+| --- | --- |
+| `when`, `until` | Opening and closing gates. A flat array is one AND row. An array of arrays gives OR alternatives. Omit a gate for no restriction. |
+| `live: true` | Recheck the opening gate each step. Otherwise remember the whole gate qualifying on this branch. Masks, field teaching and aliases each have their own live flag. |
+| `delay: 2` | Wait two completed replies from qualification. A continuation recomputes the combined reply once. |
+| `pack: true` | Functional entry with no lore. An ordinary member references the pack with `parent: "search"`. No nested packs. |
+| `moment: true` | One occurrence per branch. Native keywords are the phrases. Optional `by` is `user` or `char`. A close without occurrence never satisfies a Moment test. |
+| `enabled: false` | Turn off a functional pack or Moment. Store functional ST entries disabled with empty content. |
+| `masks` | Ordered array of objects with unique `name`, `content`, optional `when` and `live`. The last qualifying mask wins. |
+| `aliases` | On unpacked lore only. Each alias has a `pack`, optional gate and either `permanent: true`, a `keys` array or the original strategy by default. |
+| `text`, `fields` | Put the template in `text` and ordinary fallback prose in native content. A template or mask can include `{{field:gold}}` anywhere. |
+| `manifest` | A separate disabled, keywordless entry. The first V2 write through `writeConfig` creates one. Optional `syntax` and `teach` use the existing tracker formats. Teaching defaults to off. |
+
+### Gate items
+
+- `{"id":"road","state":"closed"}` reads effective state. The other testable states are `open` and `waiting`.
+- `{"moment":"begin"}` tests an occurrence. It sends no lore.
+- `{"char":"Alice.png","greeting":3,"fp":"…"}` tests an opening. Use the existing greeting fingerprint. A broken or inactive reference stays unmet.
+- `{"id":"purse","field":"gold","op":">=","value":100}` compares an Open owner's field. Equality is the default. Text supports `=` and `!=`. Numeric fields also support `<`, `<=`, `>` and `>=`.
+
+### Fields
+
+Each field needs `id` and `label`. Optional settings include `start`, `prompt`, `shape` (line or block), `by` (defaults to both), `teachWhen` and `live`. Labels and prompts expand `{{user}}`. Two listeners resolving to the same label in one book skip the ambiguous write. An empty write clears the value and renders as empty text.
+
+- Replacement takes the final write. `append: true` concatenates all additions in order, without adding whitespace.
+- `numeric: true` accepts signed decimals, simple units such as `100 coins` and basic English integers through 999. A rejected write leaves the prior value. A signed amount is an absolute balance.
+- `list: true` starts with an array of strings. `[Inventory: + a small, damaged compass]` appends one item, including the comma. A minus removes the first exact match. Duplicates are allowed. List comparisons are deferred.
+
+These syntax and rendering choices are provisional. Write results are in the snapshot's `fieldEvents`. The existing tracker controls and chat bubble do not edit or display these fields yet.
+
+## Runtime checks
+
+Run `node test/logic-v2.test.js` for focused cases or `node --test` for the whole suite. [The host test](../../e2e/logic-v2.mjs) uses the [disposable ST setup](../../e2e/README.md) with the mock model. It creates a temporary book from the example and changes the test chat.
+
+Preview and Catch up use the same state transitions. Alias keywords use Hero's chat-window matcher. They cannot reproduce all of ST's recursive matching and external scan sources. ST still controls budgets, timed effects and filters. Activation history is based on the host activation event. A recorded activation alone cannot establish what survived final prompt construction.

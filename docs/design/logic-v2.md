@@ -1,127 +1,217 @@
 # Logic V2
 
-Working design. The [mechanics pages](../README.md#mechanics) describe shipped behavior.
+Working specification, 27 December 2026. This records design decisions for the next version. The [mechanics pages](../README.md#mechanics) describe shipped behavior. The earlier discussion is available with `git show d86e311:docs/design/logic-v2.md`.
 
-## What an entry is for
+## What Hero is for
 
-Authors can prepare a whole scenario ahead of time and let the player take it in an unexpected direction. The player should be able to start partway through, skip an encounter or change their mind without opening the editor to fix the story.
+An author brings a lorebook to Hero and programs a scenario by connecting entries on the canvas. Normal mode handles book management and ordinary World Info editing. Hero can add entries as the author works, but the main work is building, tracing and testing the logic.
 
-Entries carry the information the model needs. Gates control when it is available. Masks can change what it says. A pack lets the author share conditions across entries, including ordinary SillyTavern entries with no WI Hero rules of their own.
+Once the author finishes, the scenario runs during play without anyone tending the graph. The author can deliberately give the player a control, such as drawing an event. Otherwise the player should be able to leave the editor closed. Runtime views are primarily for debugging.
+
+## Objects and ownership
+
+**The affected object always owns the rule.** The direction in which the author draws a line and the inspector they use to edit it make no difference.
+
+| What the author connects | Where the rule lives |
+| --- | --- |
+| Mill opens when Road is Closed | Mill's opening gate |
+| Road closes when the journey begins | Road's closing gate |
+| Storm changes Tower's mask | The mask on Tower |
+| A greeting opens Search | The Search pack |
+| Search gates the clue under the bed | The clue's parent pack reference |
+
+Retire **Gates for** and **Closes for** as separate mechanics. The editor can still show and edit everything Road affects by finding the rules that refer to Road. There is only one copy of each rule. Editing a relationship from the pack side follows the same principle.
+
+The canvas represents those relationships. A gate can have its own controls on the canvas without needing its own stored entry.
+
+### What travels with the book
+
+Keep the book usable as ordinary SillyTavern World Info with WI Hero switched off. The scenario may read awkwardly without its gates. Native entry fields still hold ordinary lore and activation settings.
+
+| Owner | Stores |
+| --- | --- |
+| Ordinary ST entry | Its own logic, fields, masks and aliases in `extensions.wihero` |
+| Functional ST entry | An independent object such as a pack or Moment, including its own rules |
+| [Book manifest](tracker-porn.md#book-manifest) | Portable settings shared by the whole book, such as tracker syntax |
+| Extension settings | Personal editor preferences |
+| Chat and swipe | Live values, firing history, closures and remembered decisions for that branch |
+
+Functional entries are useful when they simplify the design. Give each pack its own definition. Keep the manifest small. It has no reason to collect every gate, field or pack in the book.
+
+A single accidental toggle must not put setup data into the prompt, even with WI Hero disabled. The manifest starts disabled, uses keyword activation and has no keywords. Keep machinery in extension metadata. A Moment needs phrases to listen for and supplies no lore text. The native disabled flag protecting a functional entry is separate from the logical state of the object it stores.
+
+**Edits outside WI Hero are out of scope for V2 logic.** We won't try to infer the author's intent or repair and synchronize scenario relationships after external edits. This leaves existing book-save safeguards for concurrent writes and unconfirmed edits intact.
 
 ## Four entry states
 
-Agreed working model for ordinary entries. Keep these distinctions explicit even if the implementation eventually derives some of them from other facts.
+These rules apply to ordinary entries. An enabled entry with no restrictions starts Open, even if its keywords never match.
 
-| State | What WI Hero does | Can the entry supply content? |
-| --- | --- | --- |
-| **Off** | The author disabled it in SillyTavern. Stop its participation. Keep the wiring and history. | No |
-| **Waiting** | Keep evaluating relevant logic. The entry can change internally in response to the conversation. Other gates may explicitly test for Waiting. | No |
-| **Open** | Allow the entry to participate under its activation rules. Unguarded ordinary lore starts here. | Yes, if selected |
-| **Closed** | Retire the entry for this branch. Stop further participation, including tracker writes. Preserve what already happened. | No |
+| Capability | Off | Waiting | Open | Closed |
+| --- | :---: | :---: | :---: | :---: |
+| Supply lore under ST activation rules | No | No | Yes | No |
+| Evaluate gates and change masks | No | Yes | Yes | No |
+| Accept tracker writes | No | Yes | Yes | No |
+| Teach tracker instructions | No | Subject to field gate | Subject to field gate | No |
+| Let other gates read current field values | No | No | Yes | No |
+| Answer a state query | No | Waiting | Open | Closed |
 
-**Blocked** describes an error. Withhold an invalid entry and explain the problem separately. Holding, the selected mask and previous deliveries also have their own meanings without adding states.
+- **Off** is the author's saved disable switch. Stop all participation. Keep the wiring. Disabling a source never removes a requirement on another entry.
+- **Waiting** and **Open** can alternate as live requirements change. A closing condition can retire a Waiting entry before it first opens.
+- **Closed** retires the entry for this branch. The only current fact it exposes is that it is Closed. Closure is final for both entries and packs. There is no force open or Reopen in V2. Rewinding to before the closure restores the earlier history.
 
-- **Waiting ↔ Open** can happen repeatedly. A live requirement such as “the search is under way” can stop qualifying and qualify again.
-- **Closed** is for a decision that should survive later changes in circumstances. Examples include rejected routes, Once, spent events and exhausted firing budgets. A rewind or explicit Reopen can revisit that decision.
-- **Off** belongs to the saved book. WI Hero should withhold entries for a particular chat without writing its decisions to the book’s enable switches. In A → B → C, disabling B preserves C’s requirement. If C needs B to have fired, it keeps waiting unless B already fired. Turning B off cannot erase that fact.
+**Blocked** describes an error. Withhold the invalid entry and explain the problem separately. Masks, previous deliveries and timers do not add states. Chat decisions never rewrite the book's enable switches.
 
-Closing an entry stops future delivery. It cannot remove information already present in chat history. If a meeting moves, a mask can supply the new address. Suppressing the old directions alone leaves the model without the correction.
+### Waiting and conditions
 
-## Three different questions
+A Waiting entry can accept a new value and teach the writer how to update it. Another entry cannot query that value until the owner opens. A gate may still test whether the owner is Waiting. A mask can change while the entry waits, ready for its next delivery.
+
+Each field can have its own optional [teaching gate](tracker-porn.md#when-a-field-listens). It controls only the instruction sent to the writer. There is no separate listening gate. The owner's effective state determines whether the field can accept writes.
+
+### Tracker timing
+
+User writes can affect the immediate reply. Writes from a completed reply affect the next generation. [Combine each message's writes](tracker-porn.md#timing-and-checks-before-implementation) before evaluating gates. All gates read the same snapshot of the resulting values, with the usual field access rules. Evaluate every consequence before applying the resulting state changes together.
+
+### Three different questions
 
 | Question | Evidence |
 | --- | --- |
-| Is the information available? | The entry’s current state. |
-| Did the model receive it? | Delivery history. We want this generation, ever, first and last time, and count. |
-| Did the story advance? | Whatever evidence the author considers sufficient for this particular consequence. |
+| Can this entry supply lore now? | Its current state |
+| Has it fired? | The chat's firing history, including counts and first and last times |
+| Did the story advance? | The evidence the author chose, such as a Moment or a reported outcome |
 
-During a search for a lost pet, “I refuse to look under the bed” might trigger a clue. Even if the model receives the clue, the pet may still be missing. The author can ask a tracker to report a discovery or a decision to give up. An empty room alone settles neither question.
+**Every send counts as one firing.** If the same entry reaches the model in four consecutive requests, that counts as four firings. It says nothing about how many encounters took place. Existing records can stay in chat and swipe history. Disabling or closing an entry preserves those records. Rewinding restores the earlier history.
 
-Today [the ST hooks](../../src/st-hooks.js) take both fired and sent lists from the World Info activation event. [Chat state](../../src/engine/state.js) already tracks firing counts, times and the last round. Verify actual prompt delivery against final requests, especially under budget pressure, before treating activation as confirmation. [Catch up](../mechanics/catch-up.md) reconstructs earlier turns and cannot prove what a past request contained.
+**Firing history is shelved as an authoring tool.** No *Has fired*, *Never fired*, count or timing gates. Revisit this only when a real book needs it. Authors can use state changes, Moments and tracker outcomes to establish progression. A Moment records a trigger without sending lore.
+
+Keep activation distinct from confirmed delivery. Today [the ST hooks](../../src/st-hooks.js) derive both fired and sent lists from the World Info activation event. Check final requests under budget pressure before promising proof of delivery. [Catch up](../mechanics/catch-up.md) reconstructs earlier turns and cannot prove what a past request contained.
 
 ## Gates on entries and packs
 
-Keep gates that read firing history. Add tests for the current state of an entry or pack. Entries and packs can both use these gates. A gate can ask whether another entry is Open, Waiting or Closed before that entry has ever fired. “Is Closed” is a specific test. Waiting and Off do not satisfy it.
+The existing grouping rule is AND within a row, OR between rows. For example, two alternative greetings belong in separate rows.
 
-**Where does the first state come from?** An enabled ordinary entry with no restrictions starts Open, even if its keywords never match. Give it just a closing condition and it stays available until that condition is met. Another entry can require the first to be Closed. Neither needs to fire for the second to open.
+Entries and packs can test another object's effective state. Road can close without ever being sent. Mill's “Road is Closed” requirement then qualifies. Neither Waiting nor Off satisfies it.
 
-A greeting can establish the opening circumstances, including a start midway through the story. A Moment, a distinctive keyword with a speaker lock, an entry firing or a tracker confirming a decision can establish a later change. The author chooses the evidence. Mentioning a plan may be enough to offer information about it. Acting on that plan may need a separate confirmation.
+[Memory](tracker-porn.md#what-a-gate-remembers) belongs to the receiving requirement. **Once met is the default.** It remembers that the whole requirement qualified together, even if the receiving entry never fired. A red coat yesterday and a brass badge today do not establish that both were worn together. Remembered facts rewind with the branch.
+
+Choose **While true** explicitly for live conditions. A pack available while Tae is on floor 7 returns to Waiting when he leaves. Its members inherit that restriction even if their own gates have already qualified.
+
+General gates have no Else branch. Authors specify each alternative explicitly. [Else for tracker writes](tracker-porn.md#choosing-a-route-when-a-field-is-written) is deferred. Puppet Game has no use for it yet.
+
+### Dependency validation
+
+Allow loops that can resolve, such as a chain with an independent opening row. Block impossible or unstable dependencies and show the offending chain in Problems. Validation must keep generation running and give the same result in any book order. Detection algorithms belong in the technical design.
+
+## Moments and Delay
+
+**One narrative step per message. Resolve its logical consequences together.** A link adds no time. A Moment in the user's message can open Consultation, make its members eligible and activate Anouk through an alias for the immediate reply. If Ko triggers the Moment in that reply, the same consequences apply to the next generation. Resolve dependencies before selecting lore, regardless of book order.
+
+When one event opens several entries, connect them directly to that event or put them in a pack. Use a chain when each later entry depends on the preceding entry's actual state. With no delays or unmet requirements, the whole chain can open in the same step.
+
+A **Moment** is a one-time trigger per branch. It listens for any of its phrases, optionally restricted to one speaker. Off disables it. Waiting means its prerequisites are unmet. Open means it is listening. When it triggers, record the occurrence in chat history and close the Moment. A closing condition can also retire it before it happens. Rewinding restores the earlier state and history.
+
+**Locks are shelved.** For a phrase that only counts after another event, give a Moment that prerequisite. Revisit Locks if a real book needs more.
+
+**Delay** replaces Waits on individual gate rows. Set it on the receiving entry. The default is zero. Once all opening requirements hold, including an Open parent pack if present, the entry stays Waiting for the specified number of generated replies. Extra user messages do not advance the count. If the requirements stop qualifying, the count resets. Rewinding restores the count for that point in the chat.
+
+**Delay postpones the transition to Open.** All Waiting rules apply during the countdown. Other gates see Waiting, fields remain inaccessible to queries and aliases cannot activate the entry. A dependent delay starts only when its own requirements qualify. A remembered requirement stays met if its source changes during the countdown. Losing a required live condition or an Open parent resets the countdown.
+
+Count completed replies from the triggering Moment, with all requirements staying met.
+
+| Wiring | A opens | B opens | C opens |
+| --- | --- | --- | --- |
+| All three depend on the Moment, with delays of 2, 3 and 1 | Reply 2 | Reply 3 | Reply 1 |
+| A depends on the Moment, B requires A Open, C requires B Open, with the same delays | Reply 2 | Reply 5 | Reply 6 |
+
+These are the points **after** each reply when the entries open. No entry has to fire to start the next countdown.
 
 ## Scenes and packs
 
-A scene is a use of a pack. The pack has its own conditions and state, supplies no prose and needs no anchor entry. If the scene needs a description throughout, use an ordinary Permanent entry. Several packs can be Open together. Packs can nest, and gates can cross their boundaries in either direction.
+**An entry can have zero or one parent pack. Packs cannot nest.** Several packs can be Open at once. A gate can refer to an object across a pack boundary without making it a member.
 
-The author can set a relationship from the pack side and leave the entry untouched. These are working names. “Usual rules” includes the entry’s own gates and SillyTavern activation settings.
+A pack carries rules that its members inherit. It has its own opening and closing gates and a WI Hero enable switch independent of the native disabled flag on its functional entry. It has no lore, masks, tracker fields or ST activation strategy. Put writable fields on an ordinary entry inside the pack. For a scene description, use a Permanent entry.
 
-| Relationship | Pack Open | Pack inactive |
-| --- | --- | --- |
-| **Only during** | Use the entry’s usual rules | Withhold it |
-| **Always during** | Request constant delivery while the entry itself is Open | Use its usual rules |
-| **Except during** | Withhold it | Use its usual rules |
+### Inherited state
 
-Only Open entries may supply content. A pack cannot revive a Closed entry or enable an Off one. Apply these relationships in the chat. Leave saved settings, masks and history intact. Ending a restriction lets the entry follow its current rules, including changes made while it was withheld.
+Membership has one meaning. The parent supplies a second gate. Opening it never bypasses a member's own gate or changes its ST activation strategy. Drop the earlier *Only during*, *Always during* and *Except during* modes.
+
+| Parent pack ↓ / Member's own state → | Off | Waiting | Open | Closed |
+| --- | --- | --- | --- | --- |
+| **Off** | Off | Off | Off | Off |
+| **Waiting** | Off | Waiting | Waiting | Closed |
+| **Open** | Off | Waiting | Open | Closed |
+| **Closed** | Off | Closed | Closed | Closed |
+
+Read the table in order of precedence **Off → Closed → Waiting → Open**. An unpacked entry uses its own state.
+
+- Switching a pack Off stops all member participation, including tracker writes and teaching. Each member keeps its saved enable setting. Switching the pack back on preserves prior closures and history.
+- Closing a pack makes enabled members effectively Closed. The closure belongs to the pack. It does not write separate closures onto every member.
+- All state queries see only the effective state. A parent has no special access to a member's underlying state or hidden fields.
+
+Members can influence their own pack. For example, an Open member can report an outcome that closes its parent. Once closed, the parent stays Closed even though the field is now inaccessible. A live opening gate that needs a member's field to open that same member can leave both waiting. Check the dependency itself, including any alternative rows, before declaring it impossible.
+
+A pack supplies no lore and never fires. The old **Any**, **All** and **At least N** tests over member firings are shelved with the other firing gates. Gates can still test the pack's own state.
 
 ### A search at home
 
-A greeting opens *Search*. The author could also start the search later with a Moment. No entry has to fire to announce that the search is under way.
+A greeting or Moment opens *Search*. The bed clue needs only the pack, so “bed” can now trigger it. The window clue also waits for a repair notice outside the pack. Starting the search leaves the window clue Waiting until the notice qualifies.
 
-- **Only during** lets ordinary clues use broad keywords like *bed* and *curtains*. Once the search ends, talking about making the bed no longer brings in a clue.
-- **Always during** keeps a description of the pet available. Outside the search, the same entry responds to its usual keywords.
-- **Except during** withholds a suggestion for the usual evening walk. Ending the search lifts that restriction. The entry’s own conditions still apply.
-
-A clue about an open window also depends on a repair notice outside the pack. If the repair is complete, the author can close the clue or change its mask. The rest of the search continues. A tracker can close *Search* on either outcome. A follow-up that requires a successful search also checks the outcome.
+“I refuse to look under the bed” might trigger the bed clue. That proves nothing about finding Pip. An Outcome field on an entry inside *Search* can report *found* or *gave up*. Either result can end the search. On *found*, the closing gate and the follow-up’s *Once met* requirement both see the write. Search closes and the follow-up remembers success. It cannot read the closed member’s field afterward.
 
 ### Questions for implementation
 
-- If two Open packs affect the same entry in conflicting ways, which rule applies? Check nested packs as well as independent ones.
-- Which state does another gate see while a pack withholds an otherwise Open entry? How should the editor flag circular dependencies?
-
-## Sticky and Glue
-
-**Sticky** may prolong delivery while the entry is Open. A remaining timer cannot override withholding, Waiting, Closed or Off. Whether an interrupted timer resumes is unresolved.
-
-**Glue is shelved for V2.** Revisit it if an author needs behavior that Sticky, gates and pack relationships cannot express.
-
-## Waiting and conditions
-
-A conversation event can switch a waiting entry’s mask from A to B. The next time the entry is delivered, the model receives B. No background simulation is required.
-
-Still to settle for Waiting entries:
-
-- Which tracker writes can they accept? Separately, can WI Hero teach the model how to write those fields without revealing withheld information?
-- May another entry directly read a changed field on a Waiting entry? Keep field access separate from testing the entry’s state.
-- Can a closing condition retire an entry before its first opening?
-
-**Memory and Else.** [Trackers V2](tracker-porn.md#what-a-gate-remembers) puts memory on the receiving requirement. *While true* follows the current result. *Once met* remembers that the whole requirement qualified together, even if its entry never fired. Explore applying this to gates generally. Remembered facts rewind with the branch.
-
-For “if A is Open”, Else could include Waiting as well as Closed. Decide what Off, a missing reference or an unset value means before enabling a fallback. Disabling A should not accidentally bypass a requirement. A [write-triggered Else](tracker-porn.md#choosing-a-route-when-a-field-is-written) has different timing. Silence supplies no new decision.
+- Verify that reversing book order leaves both the Search closure and the remembered follow-up unchanged.
+- How should the editor explain the difference between a member waiting on its parent and one waiting on its own gate?
+- How should existing nested or multiple pack tags migrate?
+- How should existing books with firing gates be handled? Replacing “has fired” with “is Open” would change their progression.
 
 ## Greetings and packs
 
-[Current greeting mechanics](../mechanics/greetings.md) expose two surprises worth testing before redesigning gates.
+A greeting is a one-time event at message zero. It can satisfy an opening condition on an entry or pack. It cannot close anything. The receiving object owns the condition. Its other requirements still apply.
 
-1. A chat omits greeting references belonging to another character. If one of those greetings was the only gate, the entry can become unrestricted. For material exclusive to that opening, the desired outcome is withholding. Preserve shared ordinary lore in the same book.
-2. Two alternative Waits for rows can mean Greeting 1 **or** Greeting 2. Two Gates for links drawn from those greetings accumulate as **and** in [the model](../../src/engine/model.js). A single opening cannot satisfy both. Decide how to express the author’s intent consistently from either direction.
+Keep the [existing identification rules](../mechanics/greetings.md#how-the-opening-is-identified). The character's avatar filename and greeting number together identify the opening. The [fingerprint](../mechanics/greetings.md#storage-export-and-repair) checks a stored reference. Identical text or a matching number alone cannot link two characters' openings.
 
-A greeting may supply one accompanying entry or open a pack. Shared information should remain available across openings. Decide how long an accompanying entry should stay in context when the author only wants to establish the opening circumstances.
+**Keep unmatched conditions in the gate.** If Shipwreck requires Alice's Alt 3, Bob's Alt 3, another Alice greeting and a group chat all leave Shipwreck Waiting. A missing or broken reference stays unmet and raises a warning. Shared lore without a greeting requirement remains available under its usual rules.
 
-For [event pools](switches-v2.md), distinguish eligibility, selection, delivery and the event playing out. An invitation can reach the player and still be declined.
+Another opening row can still qualify. For example, put Alice's Alt 3 and Bob's Alt 3 in separate rows to allow either. A Moment in a third row could open Shipwreck later. Preserve grouping when migrating older outgoing rules. Drawing direction never determines AND or OR.
 
-## Storage boundaries
+## Masks and aliases
 
-The [book manifest](tracker-porn.md#book-manifest) exists to preserve portable book configuration on export. Keep it disabled, keywordless and out of the prompt. Keep entry rules and fields on their owners, local preferences in extension settings, and live values and commitments in chat and swipe history. The manifest’s role in repair and the storage of independent pack definitions remain open.
+**A mask changes what the entry says. An alias gives a scene another way to activate it.** Both live on the original entry.
 
-Moments are authored tests for an event. Today they use disabled ST entries as storage. Applying ordinary Off semantics blindly would break them. Explore Waiting for prerequisites and Open for listening, with “happened” recorded as history. A Moment supplies no lore text. Its storage and migration still need a decision.
+### Masks
 
-## What changes in the engine?
+Use the main text for Margaux before she knows the truth. Give her three gated masks for learning it, getting past the shock and settling into her new life. The last qualifying mask in authored order wins. If none qualifies, use the main text. All scenes see the same version.
 
-| Current behavior | V2 review |
+A mask can depend on the presentation being Closed. If the presentation can end without Margaux learning the truth, use a tracker confirming disclosure instead. Put temporary details such as her headphones and blindfold in a small Permanent entry inside the presentation pack.
+
+### Aliases
+
+Only an unpacked ordinary entry can have aliases. Each alias appears inside one pack on the canvas. Store its pack reference, optional gate and optional activation strategy in the original's `extensions.wihero`. The original stays outside every pack. An alias adds no ST entry, content, mask selection or tracker values of its own.
+
+An alias can request activation only when the original and the pack are both Open and the alias's own requirements are met. Use the original strategy unless the alias specifies another one. The original's usual activation path remains available independently.
+
+Closing the pack retires only that alias. An alias cannot close the original, edit its gates, bypass its state or select a mask. If several paths qualify, request the original once with its current mask and field values. ST still applies its delivery checks. This replaces the earlier mirror proposal and removes the need to synchronize copies or rank them by priority.
+
+### Puppet Game example
+
+An enabled, unrestricted Margaux with keyword activation and an empty keyword list is Open. She has no keywords of her own to bring her into context.
+
+| Scene | Alias strategy |
 | --- | --- |
-| [Entry status and scan rules](../../src/engine/turn.js) treat Holding and Blocked as statuses. Sticky and Hold can bypass ordinary checks. | Separate errors and delivery behavior from availability. Check the Open boundary at delivery. |
-| Some locks and closing rules still run on disabled entries. Waiting trackers generally cannot listen. | Enforce Off and Closed consistently. Decide Waiting behavior separately for each piece. |
-| [Gate rows](../../src/engine/rows.js) read firing times. | Keep historical tests alongside entry and pack state tests. Check circular dependencies. |
-| [Manual actions](../../src/engine/manual.js) and snapshots support reopening and rewind. | Preserve explicit overrides and historical facts. Storage versus calculation of state remains an implementation choice. |
+| Presentation | Permanent |
+| Consultation | Permanent |
+| Private conversation | Keywords specific to the conversation |
 
-## Related idea
+If Presentation and Consultation are both Open, Margaux appears at most once. Ending Presentation leaves Consultation's request intact. If Margaux herself is Waiting, neither scene can bring her in.
 
-[Composing entries](../COOL_FEATURES.md#composing-entries) concerns how selected information fits together in the prompt. Keep that question separate from permission to supply it.
+## Sticky
+
+SillyTavern owns the Sticky timer. Only Open entries can supply content. If an entry returns to Open while ST's original timer is still active, ST can resume delivery for the remaining time. WI Hero never pauses, restarts or extends the timer.
+
+## Deferred mechanics
+
+Glue stays shelved.
+
+**Switches are shelved entirely.** Keep the [proposal](switches-v2.md) for future reference. V2 adds no switch piece or tracker setting to lock a route.
+
+**[Event pools](switches-v2.md#the-rotating-pool-concept) come after the base is usable.** Puppet Game needs them eventually. Its authored scenes can exercise the core engine first. Keep the tavern example for later discussion of eligibility, selection, delivery and an event playing out.
