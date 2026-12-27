@@ -1,0 +1,165 @@
+body{margin:0;background:#101114;color-scheme:dark}
+main.wih{--tint:#1b1c21;--accent:#efa95e;--fg:#f2eee7;max-width:460px;margin:auto;height:100dvh;box-shadow:0 0 0 1px #ffffff18}
+header, #sheet .row, #sheet button, header button, #brand {display:flex;align-items:center;gap:9px}
+header{height:56px;padding:0 14px;border-bottom:1px solid var(--line2);background:var(--bar);flex:none}
+header strong,.grow{flex:1}
+header button{min-height:44px;min-width:40px;justify-content:center}
+#brand,#preview{color:var(--accent)}
+#preview{font-weight:600;font-size:14px}
+#sheet{padding:10px 16px max(16px,env(safe-area-inset-bottom));background:#25262c;border-radius:20px 20px 0 0;box-shadow:0 -1px 0 var(--line),0 -8px 26px #0002;z-index:10;max-height:68dvh;overflow:auto;overscroll-behavior:contain}
+#sheet:before{content:"";display:block;width:34px;height:4px;background:#ffffff38;border-radius:6px;margin:0 auto 6px}
+#sheet button{min-height:44px;justify-content:center;font-size:14px;font-weight:600;border-radius:10px;padding:0 10px}
+#sheet button:active,header button:active{background:var(--raised)}
+#sheet .wide{width:100%;text-align:left;justify-content:flex-start;min-height:54px;padding:6px 0;gap:12px}
+#sheet .wide+.wide{border-top:1px solid var(--line2);border-radius:0}
+#sheet .wide span{flex:1;overflow-wrap:anywhere}
+#sheet small,#sheet label{font-size:13px;font-weight:400;color:#b8bac5;display:block}
+#sheet small{margin-top:3px;line-height:1.45}
+#sheet h2{font-size:18px;margin:0;flex:1}
+#sheet .head{margin-bottom:6px}
+#sheet .head button{margin:0 -8px;min-width:44px}
+#sheet .choice{display:flex;padding:4px;gap:4px;border-radius:13px;background:#17181d;margin:6px 0}
+#sheet .choice button{flex:1;padding:0 3px;color:#c3c4cc;min-height:42px}
+#sheet button[aria-pressed=true]{background:color-mix(in srgb,var(--tone) 17%,#17181d);color:var(--tone);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 52%,transparent)}
+#sheet .commit{background:var(--tone);color:#152022;flex:1;font-size:15px;min-height:48px}
+#sheet .actions{margin-top:12px;position:sticky;bottom:0;padding-top:8px;background:#25262c;box-shadow:0 -6px 8px #25262c,0 30px 0 15px #25262c}
+#sheet .danger{color:#ff948b;border:1px solid var(--line)}
+#sheet .summary{font-size:17px;line-height:1.45;overflow-wrap:anywhere;margin:8px 0 14px}
+#sheet .summary b,.tint{color:var(--tone)}
+#sheet input,#sheet textarea,#sheet select{border:1px solid var(--line);border-radius:9px;padding:10px;width:100%;font-size:16px;background:#191a20;color:var(--fg);margin:5px 0;min-height:44px}
+#sheet label{margin-top:12px}
+#sheet .sub{padding:0 7px;background:var(--surface);min-height:32px}
+#sheet .sub svg{width:16px}
+#sheet .mini{font-size:13px;color:var(--muted)}
+#sheet .bar{flex:1;background:var(--surface);flex-direction:column;gap:4px;min-height:74px}
+#sheet .bar svg,.wide>svg:first-child{color:var(--tone)}
+#sheet .notice{color:#ffaca5;font-size:13px;margin:6px 0}
+#sheet .note{font-family:var(--serif);font-size:17px;line-height:1.6;margin:10px 0}
+#sheet mark{background:#d9a06629;color:#ffc486;padding:2px 4px;border-radius:4px}
+#sheet .note input{width:100%}
+.vp .canvas-tools{bottom:14px;right:9px;gap:4px}
+.vp .canvas-tools button{height:40px;width:40px}
+.vp .card[data-current]{border-color:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 15%,transparent)}
+.vp .card[data-current] .t{color:var(--tone)}
+.vp .card[data-pick]{border:1.5px dashed var(--tone)}
+@media(max-height:700px){#sheet{max-height:62dvh;padding-top:6px}header{height:46px}.vp .canvas-tools{flex-direction:row;bottom:4px}.vp .canvas-tools button{width:36px;height:36px}}
+#sheet .head button{margin:0;min-width:40px;padding:0}
+#sheet .head button:first-child{margin-left:-9px}
+#sheet .head button:last-child{margin-right:-9px}
+#sheet .sub{min-height:40px;padding:0 12px}
+#sheet .sub:has(svg){margin-top:-6px}
+#sheet .wide>svg:last-child{color:var(--muted)}
+.vp .zlabel{bottom:8px}
+#sheet .head h2:first-child{margin-left:0}
+.vp .card{--tone:var(--p-open)}
+.sockets>span{display:flex;gap:6px;position:absolute;pointer-events:none;background:var(--card);border-radius:8px;padding:4px 7px;border:1px solid #ffffff24}
+.sockets .fields{bottom:-8px;left:8px;right:8px;justify-content:space-evenly;gap:0;padding:4px 0}
+.sockets .fields:empty{display:none}
+.sockets i,.unfold i{border-radius:50%;width:7px;height:7px;background:#a5b6cd}
+.sockets .states i:first-child,.state-list button:first-child i{border:1.5px solid #b5bfce;background:none}
+.sockets .states i:nth-child(2),.state-list button:nth-child(2) i{background:var(--p-open)}
+.sockets .states i:last-child,.state-list button:last-child i{background:var(--p-close)}
+.sockets .fields i,.tracker-list i{background:var(--p-track);border-radius:1px;transform:rotate(45deg);width:6px;height:6px}
+.vp.unfolding .world>:not(.unfolded){opacity:.19}
+.vp.unfolding .unfolded{z-index:9;box-shadow:0 0 0 2px var(--accent)}
+.unfold{position:absolute;pointer-events:none;z-index:15}
+.unfold>div{position:absolute;display:flex;flex-direction:column;pointer-events:auto}
+.unfold>div:empty{display:none}
+.unfold .state-list{left:calc(100% + 7px);top:50%;transform:translateY(-50%);width:104px}
+.unfold .tracker-list{top:calc(100% + 7px);left:50%;transform:translateX(-50%);width:100%;min-width:130px}
+.unfold button{width:100%;height:44px;display:flex;gap:10px;align-items:center;padding:0 9px;border-radius:9px;font-weight:550;font-size:14px}
+.unfold button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.unfold i{flex:none;width:9px;height:9px}
+.unfold .tracker-list button{padding-left:22%}
+.unfold button.over,.unfold button:active{background:#efa95e30;color:#ffca87}
+.piece-ghost,.wiring-hint{position:absolute;z-index:21;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 15px #0004}
+.piece-ghost{transform:translate(-50%,-50%);padding:7px 12px;color:#15151a;background:var(--accent);pointer-events:none;white-space:nowrap}
+.wiring-hint{display:flex;align-items:center;gap:6px;left:10px;right:10px;bottom:calc(66px + env(safe-area-inset-bottom));background:#313239;padding:2px 10px 2px 14px;z-index:13}
+.wiring-hint span{flex:1}
+.wiring-hint button{min-height:44px;color:var(--accent);padding:0 6px}
+#sheet:not([hidden])~.pbar{display:none}
+.piece-ghost{max-width:118px;overflow:hidden;text-overflow:ellipsis}
+#sheet .choice{overflow-x:auto}
+#sheet .choice button{min-width:60px;overflow-wrap:anywhere}
+.sockets>span{background:none;border:none}
+.sockets i{box-shadow:0 0 0 2px var(--canvas)}
+.sockets .states i:first-child{background:var(--canvas)}
+.unfold button{font-size:15px;text-shadow:0 0 4px var(--canvas),0 0 8px var(--canvas);font-weight:600}
+.unfold button.over,.unfold button:active{background:none;color:#ffd198}
+.unfold button.over i{outline:2px solid var(--accent);outline-offset:4px}
+.vp.unfolding .world>:not(.unfolded){opacity:.1}
+.vp .card[data-pick]{border:1px solid var(--line)}
+.vp .card[data-pick].target{border-color:var(--accent)}
+.vp .loosend{width:36px;height:36px;margin:-18px;border-radius:50%}
+.vp .loosend::after{inset:9px}
+#sheet .choice button{min-width:max-content;padding:0 6px}
+@media(max-width:385px),(max-height:785px){.vp .canvas-tools{flex-direction:row;bottom:15px}}
+
+/* Only the V2 routes are visible. Keep Hero's own input socket layer. */
+.vp .world>svg.lk:not(.routed,.ov,.dragguide){display:none}
+.vp .world>svg.pt .port{pointer-events:none}
+.vp .card .grip{display:none}
+.vp .card:not(.greet){padding:0 16px 2px}
+.sockets .states{top:50%;right:-8px;transform:translateY(-50%);flex-direction:column;gap:9px;padding:4px}
+.sockets .states i{width:8px;height:8px}
+.vp .card.lifted{border-color:var(--accent);box-shadow:0 0 0 3px #efa95e30,0 12px 30px #0009;z-index:6}
+.vp .card{-webkit-touch-callout:none}
+
+/* The selected entry and its immediate connections. */
+.network{position:relative;display:grid;grid-template-columns:43% 32% 25%;align-items:center;margin:6px -9px 14px;padding:18px 0;min-height:146px;overflow:hidden;border-radius:12px;background:radial-gradient(#ffffff16 .8px,transparent 1px) 0 0/14px 14px,var(--canvas);pointer-events:none}
+.network>svg{position:absolute;inset:0;width:100%;height:100%;z-index:3}
+.network .junc{z-index:4;font-size:9px;height:14px;padding:0 4px}
+.miniature{position:relative;aspect-ratio:168/60}
+.miniature .card{transform-origin:top left}
+.miniature .card .grip{display:none}
+.miniature .card:not(.greet){padding:0 16px 2px}
+.miniature .card[data-current]{--tone:var(--p-open);border-color:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 15%,transparent)}
+.miniature .card .t{color:var(--p-open)}
+.inputs,.outputs{display:grid;gap:16px;min-width:0}
+.wire-label{display:grid;gap:5px;font-size:12px;color:#d4d5dd;overflow-wrap:anywhere;line-height:1.2}
+.inputs .wire-label{padding:0 27px 0 9px}
+.outputs .wire-label{padding:0 9px 0 27px;text-align:right}
+.wire-label i{height:1px}
+.inputs .wire-label:not([data-join=""]){padding-right:44px}
+.wire-name{display:flex;align-items:center;gap:3px 6px;flex-wrap:wrap}
+.outputs .wire-name{justify-content:flex-end}
+.wire-name strong{display:flex;align-items:center;gap:6px}
+.wire-name .signal{display:block;width:8px;height:8px;border-radius:50%;flex:none}
+.signal.waiting{border:1.5px solid #b5bfce}
+.signal.open{background:var(--p-open)}
+.signal.closed{background:var(--p-close)}
+.wire-name .signal.field{background:var(--p-track);transform:rotate(45deg);border-radius:1px;width:7px;height:7px}
+.inputs .wire-name strong{color:var(--fg)}
+#sheet .fresh small{justify-self:start;margin:1px 0 0;padding:2px 6px;background:var(--wire);border-radius:4px;color:#15161a;font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.05em}
+.fresh{gap:7px}
+.wire-label strong{font-size:13px;color:var(--wire)}
+.wire-label em{font-size:11px;color:#c3c4cf;font-style:normal;white-space:nowrap}
+.focus-wire span{color:var(--wire);font-weight:600}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px}
+#sheet .setting .choice{width:60%;margin:3px 0}
+#sheet .row input{min-width:0;flex:1}
+#sheet .row .choice{flex:none}
+#sheet .row .choice button{min-width:40px}
+.network:has(.outputs:empty){grid-template-columns:50% 32% 18%}
+.inputs .wire-label:not([data-join=""]) .wire-name{margin-right:-12px}
+
+/* Only the entry inspector offers editing from the diagram. */
+#sheet[data-view=inspect]{max-height:76dvh}
+#sheet .head .edit-content{padding:0 10px;color:var(--accent);gap:6px;background:#efa95e12;min-height:38px}
+#sheet .edit-content svg{width:17px}
+#sheet[data-view=inspect] .wire-label{position:relative;min-height:44px;align-content:center}
+#sheet[data-view=inspect] .inputs,#sheet[data-view=inspect] .outputs{gap:7px}
+#sheet .wire-hit{position:absolute;inset:0;width:100%;height:100%;pointer-events:auto}
+#sheet .wire-hit:active{background:#ffffff12}
+.wire-path{pointer-events:stroke;cursor:pointer}
+.piece-heading{font-size:12px;color:#b8bac5;font-weight:600;letter-spacing:.06em;text-transform:uppercase;margin:16px 0 4px}
+.piece-row{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line2)}
+#sheet .piece-row .wide{flex:1;min-width:0;gap:10px;padding:8px 0}
+#sheet .piece-row small{margin:0}
+#sheet .piece-row .wide>svg:last-child{color:#9698a5}
+#sheet .discard{width:44px;color:#b7b7c1}
+#sheet .discard:active,#sheet .discard:hover{color:var(--p-close)}
+#sheet .piece-row .wide,#sheet .piece-row .wide>svg:first-child{color:var(--role-color)}
+#sheet[data-view=content]{position:absolute;inset:0;max-height:none;display:flex;flex-direction:column;border-radius:0;background:#202126}
+#sheet[data-view=content]:before{display:none}
+#sheet #entry-text{flex:1;min-height:180px;line-height:1.55;resize:none}
