@@ -1,17 +1,19 @@
 // Disposable mobile interaction study. Use the existing canvas, loose end and link router.
 import { createLinkEngine } from '../../src/link-engine/index.js';
-import { mountPieceBar } from '../../src/ui/piecebar.js';
+import { mountPieceBar, BAR } from '../../src/ui/piecebar.js';
 import { mountCanvas } from '../../src/ui/canvas.js';
 import { canvasBook, LR } from '../../src/ui/canvas-graph.js';
 import { ic } from '../../src/ui/icons.js';
 import { buildModel } from '../../src/engine/model.js';
 import { stateForScan } from '../../src/engine/turn.js';
-import { decision } from '../../src/engine/logic.js';
+import { decision, advanceLogic, scanLogic } from '../../src/engine/logic.js';
 
+// Shelved in Logic V2 (Glue, Switch, Lock), or replaced by a setting on the receiving entry (Wait, now Delay).
+for (const k of ['glue', 'switch', 'lock', 'wait']) BAR.splice(BAR.findIndex(p => p.k === k), 1);
 const $ = s => document.querySelector(s);
 const sheet = $('#sheet');
 const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
-const names = { road: 'Road', mill: 'Mill', edith: 'Edith' };
+const names = { road: 'Road', mill: 'Mill', edith: 'Edith', inn: 'Inn', ferry: 'Ferry', warden: 'Warden', flood: 'Flood' };
 const ids = Object.keys(names);
 const upper = s => s[0].toUpperCase() + s.slice(1);
 const key = k => k.replace(/^id:/, '');
@@ -19,16 +21,38 @@ const modes = { when: 'Opens when', until: 'Closes when' };
 const tones = { when: 'var(--p-open)', until: 'var(--p-close)', field: 'var(--p-track)' };
 const original = {
     road: { until: [{ id: 'edith', field: 'route', value: 'detour' }] },
-    mill: { when: [{ id: 'road', state: 'closed' }] },
+    mill: { when: [[{ id: 'road', state: 'closed' }], [{ id: 'edith', field: 'trust', op: '>=', value: '60' }]] },
+    inn: { when: [{ id: 'road', state: 'open' }] },
+    ferry: { when: [{ id: 'mill', state: 'open' }], until: [{ id: 'flood', state: 'open' }] },
+    warden: { when: [{ id: 'mill', state: 'open' }] },
+    flood: {},
     edith: { fields: [{ id: 'route', label: 'Route', start: 'main road', prompt: 'Record which route Edith chooses.' },
         { id: 'outfit', label: 'Outfit', start: 'Blue coat', prompt: 'Record changes to her outfit.' },
         { id: 'trust', label: 'Trust', start: '40', numeric: true, prompt: 'Track trust from 0 to 100.' }] },
 };
-// The study offers one AND row or one alternative per wire.
 const refs = gate => gate?.flat() ?? [];
-const isAny = gate => Array.isArray(gate?.[0]);
-const combine = (items, any) => any && items.length > 1 ? items.map(item => [item]) : items;
-let slot, any;
+const isAny = gate => rows(gate).length > 1;
+let slot, goes, homeRow, homeIndex;
+// A gate is one alternative: a row of conditions judged together, with its own Once met / While true.
+const rows = g => !g?.length ? [] : Array.isArray(g[0]) ? g : [g];
+// The other gates, with the condition being edited taken out.
+function others() {
+    const list = structuredClone(rows(rules[target][mode]));
+    let n = slot;
+    if (n !== undefined) for (const row of list) { if (n < row.length) { row.splice(n, 1); break; } n -= row.length; }
+    return list.filter(r => r.length);
+}
+function proposed() {
+    const list = others();
+    const ref = { ...draft, live, fresh: true };
+    if (goes < 0 || !list[goes]) list.splice(Math.min(homeRow, list.length), 0, [ref]);
+    else {
+        const row = list[goes];
+        const at = goes === homeRow && homeIndex !== undefined ? homeIndex : row.length;
+        row.splice(at, 0, { ...ref, live: row[0].live });
+    }
+    return list;
+}
 let rules = structuredClone(original);
 let target = 'mill', mode = 'when', draft, live, page, test = '', graph;
 const history = [];
@@ -37,29 +61,51 @@ const worldHeight = Math.min(640, innerHeight - 130);
 const gap = Math.round(worldHeight * .33);
 const memory = { placed: true, camera: { x: Math.round(vp.clientWidth / 2 - 150), y: Math.max(55, Math.round((innerHeight - 116) / 2 - gap - 30)), zoom: 1 }, cards: {
     'id:road': { x: 10, y: 0, placed: true }, 'id:mill': { x: 124, y: gap * 2, placed: true },
-    'id:edith': { x: 76, y: gap, placed: true },
+    'id:edith': { x: 76, y: gap, placed: true }, 'id:inn': { x: 230, y: 20, placed: true },
+    'id:ferry': { x: 260, y: gap * 2.6, placed: true }, 'id:warden': { x: 0, y: gap * 2.7, placed: true }, 'id:flood': { x: 270, y: gap * 1.4, placed: true },
 } };
 const fieldOf = ref => rules[ref.id].fields?.find(f => f.id === ref.field);
 const caption = ref => ref.field ? fieldOf(ref).label + ' ' + ({ '>=': '≥', '<=': '≤' }[ref.op] ?? '=') + ' ' + (ref.value || '…') : upper(ref.state);
 const describe = ref => names[ref.id] + (ref.field ? ' · ' : ' is ') + caption(ref);
 let armed, source, selected, editingField, folded = false;
-const keywords = { road: ['road', 'path'], mill: ['mill', 'waterwheel'], edith: ['Edith'] };
+const keywords = { road: ['road', 'path'], mill: ['mill', 'waterwheel'], edith: ['Edith'], inn: ['inn'], ferry: ['ferry'], warden: ['warden'], flood: ['flood'] };
 const lore = {
     road: 'The old road follows the river upstream. A faded sign points toward the mill.',
     mill: 'An abandoned waterwheel turns slowly in the shallows.',
     edith: 'Edith knows the paths along the river. She wears a blue coat and usually takes the main road.',
+    inn: 'A roadside inn.', ferry: 'A flat ferry.', warden: 'The river warden.', flood: 'The river bursts its banks.',
 };
 for (const id of ids) rules[id].entry = { keys: keywords[id], text: lore[id] };
 function entries(data, draw = false) {
-    return ids.map((id, uid) => {
-        const { entry, ...logic } = data[id];
+    const helpers = [];
+    const result = ids.map((id, uid) => {
+        const { entry, off, ...logic } = data[id];
+        const plain = gate => rows(gate).map(row => row.map(({ live, fresh, ...ref }) => ref));
+        if (logic.when) {
+            const groups = rows(logic.when);
+            const once = groups.filter(row => !row[0].live);
+            logic.live = once.length < groups.length;
+            logic.when = plain(groups);
+            // Preview only. A private entry remembers the OR of the one-shot rows.
+            // Live alternatives stay on the receiver, which owns the single delay.
+            if (!draw && logic.live && once.length) {
+                const memoryId = 'once-' + id;
+                helpers.push({ uid: ids.length + helpers.length, world: 'Demo', comment: names[id],
+                    key: [], content: '', disable: !!off, extensions: { wihero: {
+                        id: memoryId, logic: { when: plain(once) },
+                    } } });
+                logic.when = [...plain(groups.filter(row => row[0].live)), [{ id: memoryId, state: 'open' }]];
+            }
+        }
+        if (logic.until) logic.until = plain(logic.until);
         // One placeholder per inlet keeps the native socket without
         // legacy junctions. wireCards draws every actual connection.
         const inlet = gate => gate && [[refs(gate)[0].id]];
         const drawing = { id, gate: inlet(logic.when), closeGate: inlet(logic.until) };
         return { uid, world: 'Demo', comment: names[id], key: entry.keys,
-            content: entry.text, extensions: { wihero: draw ? drawing : { id, logic } } };
+            content: entry.text, disable: !!off, extensions: { wihero: draw ? drawing : { id, logic } } };
     });
+    return result.concat(helpers);
 }
 for (const c of Object.values(memory.cards)) c.ports = { gin: 'left', cin: 'left', gout: 'right', cout: 'right' };
 const canvas = mountCanvas(vp, {
@@ -89,6 +135,7 @@ const canvas = mountCanvas(vp, {
 function draw() {
     graph = canvasBook({ entries: entries(rules, true) });
     canvas.render();
+    decorate(); // wires must exist before a focus view moves a card
     $('#undo').disabled = history.length === 0;
 }
 function highlight() {
@@ -145,7 +192,20 @@ function wireCards() {
             junction(world, to.x, to.y, kind, isAny(rules[id][kind]));
             svg.insertAdjacentHTML('beforeend', `<path stroke="${tones[kind]}" d="M${to.x} ${to.y}h30"/><path class="head" style="fill:${tones[kind]}" d="M${to.x+30} ${to.y}l-8,-4v8Z"/>`);
         }
-        items.forEach((ref, slot) => wires.push({ id: id + '-' + kind + '-' + slot, from: origin(ref), to, kind, slot }));
+        let slot = 0;
+        const groups = rows(rules[id][kind]);
+        groups.forEach((group, i) => {
+            let end = to;
+            if (groups.length > 1 && group.length > 1) {
+                end = { ...to, x: to.x - 50, y: to.y + (i - (groups.length - 1) / 2) * 40 };
+                junction(world, end.x, end.y, kind, false);
+                svg.insertAdjacentHTML('beforeend', `<path stroke="${tones[kind]}" d="M${end.x} ${end.y}L${to.x} ${to.y}"/>`);
+            }
+            for (const ref of group) {
+                wires.push({ id: id + '-' + kind + '-' + slot, from: origin(ref), to: end, kind, slot });
+                slot++;
+            }
+        });
     }
     router.layout(wires);
     for (const { id, from, to, kind, slot } of wires) {
@@ -180,12 +240,15 @@ function save(next) {
     history.push(rules);
     rules = next;
     const reopen = returnTo;
+    if (inFocus()) savedCentres = centres();
+    unfocus();
     draw();
-    home();
-    if (reopen) inspect(reopen);
+    if (reopen) inspect(reopen, true);
+    else home();
 }
 function undo() {
     if (!history.length) return;
+    unfocus();
     rules = history.pop();
     draw();
     home();
@@ -203,24 +266,22 @@ function show(view, title, body, tone = 'when', back = true) {
     sheet.innerHTML = '<div class="row head">' + (back ? button('back', ic('left'), '', 'Back') : '') + '<h2>' + title + '</h2>' +
         (view === 'home' ? '' : button('home', ic('x'), '', 'Close')) + '</div>' + body;
     sheet.scrollTop = 0;
-    schemeSize.disconnect();
-    const network = sheet.querySelector('.network');
-    if (network) {
-        drawScheme();
-        schemeSize.observe(network);
-    }
     highlight();
+    focusView();
 }
 function home() {
     canvas.overlay(null);
     target = source = selected = armed = null;
     page = 'home';
+    expanded = false;
+    inspectorScroll = 0;
     returnTo = null;
     delete sheet.dataset.view;
     sheet.hidden = true;
     sheet.replaceChildren();
     closeLists();
     banner('');
+    focusView();
     highlight();
     bar();
 }
@@ -231,123 +292,41 @@ function junction(parent, x, y, kind, alternative) {
     Object.assign(badge.style, { left: x + 'px', top: y + 'px', color: tones[kind] });
     parent.append(badge);
 }
-function scheme(editing = false) {
-    const incoming = [], outgoing = [];
-    function label(owner, kind, ref, input, active, join, index) {
-        const name = names[input ? ref.id : owner];
-        const pin = ref.field ? '.fields i:nth-child(' + (rules[ref.id].fields.findIndex(f => f.id === ref.field) + 1) + ')' :
-            '.states i:nth-child(' + (states.indexOf(ref.state) + 1) + ')';
-        const memory = input && kind === 'when' ?
-            (editing && mode === kind ? live : rules[owner].live) ? 'While true' : 'Once met' : '';
-        const signal = ref.field ? 'field' : ref.state;
-        const marker = input ? '<b class="signal ' + signal + '" role="img" aria-label="' + (ref.field ? 'Tracker' : upper(signal)) + '"></b>' : '';
-        const fresh = active && slot === undefined;
-        const action = (input ? 'gate/' + kind : 'out/' + owner + '/' + kind) + '/' + index;
-        const hit = editing ? '' : button(action, '', 'wire-hit', esc('Edit ' + names[owner] + ' ' + modes[kind].toLowerCase() + ' ' + describe(ref)));
-        return '<div class="wire-label' + (active ? ' focus-wire' : '') + (fresh ? ' fresh' : '') +
-            '" data-kind="' + kind + '" data-pin="' + pin + '" data-join="' + join + '" style="--wire:' + tones[kind] + '">' +
-            '<div class="wire-name"><strong>' + marker + name + '</strong>' + (memory ? '<em>' + memory + '</em>' : '') + '</div><i></i>' +
-            (input && ref.field ? '<span>' + esc(caption(ref)) + '</span>' : '') +
-            (fresh ? '<small>New</small>' : '') + hit + '</div>';
-    }
-    for (const kind of Object.keys(modes)) {
-        const items = refs(rules[target][kind]);
-        const focus = editing && kind === mode ? slot ?? items.length : -1;
-        if (focus >= 0) items[focus] = draft;
-        const join = items.length < 2 ? '' : (focus >= 0 ? any : isAny(rules[target][kind])) ? 'OR' : 'AND';
-        items.forEach((ref, i) => incoming.push(label(target, kind, ref, true, i === focus, join, i)));
-        for (const owner of ids) {
-            const gate = rules[owner][kind];
-            const list = refs(gate);
-            for (const [i, ref] of list.entries()) if (ref.id === target)
-                outgoing.push({
-                    order: ref.field ? states.length + rules[target].fields.length - rules[target].fields.findIndex(f => f.id === ref.field) : states.indexOf(ref.state),
-                    html: label(owner, kind, ref, false, false, '', i),
-                });
-        }
-    }
-    return '<div class="network"><svg aria-hidden="true"></svg><div class="inputs">' + incoming.join('') +
-        '</div><div class="miniature" inert></div><div class="outputs">' + outgoing.sort((a,b) => a.order - b.order).map(item => item.html).join('') + '</div></div>';
-}
-function drawScheme() {
-    const network = sheet.querySelector('.network');
-    if (!network) return;
-    const frame = network.querySelector('.miniature');
-    if (!frame.firstChild) {
-        const copy = cardOf(target).cloneNode(true);
-        copy.removeAttribute('data-id');
-        copy.removeAttribute('data-pick');
-        copy.classList.remove('moving','unfolded','lifted');
-        copy.setAttribute('data-current', '');
-        copy.style.cssText = 'left:0;top:0;width:168px;height:60px';
-        frame.append(copy);
-    }
-    network.querySelectorAll('.junc').forEach(el => el.remove());
-    const rect = network.getBoundingClientRect();
-    const scale = frame.clientWidth / 168;
-    frame.firstChild.style.transform = 'scale(' + scale + ')';
-    const card = frame.firstChild.getBoundingClientRect();
-    const left = card.left - rect.left;
-    const centerY = card.top + card.height / 2 - rect.top;
-    const paths = [], ports = new Set();
-    const both = network.querySelector('.inputs [data-kind=when]') && network.querySelector('.inputs [data-kind=until]');
-    for (const el of network.querySelectorAll('.wire-label')) {
-        const { kind, join, pin } = el.dataset;
-        const input = el.parentElement.classList.contains('inputs');
-        const line = el.querySelector('i').getBoundingClientRect();
-        const y = line.top - rect.top;
-        const color = tones[kind];
-        const width = el.classList.contains('focus-wire') ? 2.6 : 1.5;
-        let path;
-        if (input) {
-            const cy = centerY + (both ? (kind === 'when' ? -1 : 1) * 10 * scale : 0);
-            const end = left - (join ? 23 : 5);
-            const bend = left - (join ? 39 : 20);
-            path = 'M0 ' + y + ' H' + (bend-10) + ' C' + bend + ' ' + y + ' ' + bend + ' ' + cy + ' ' + end + ' ' + cy;
-            if (!ports.has(kind)) {
-                ports.add(kind);
-                if (join) junction(network, end, cy, kind, join === 'OR');
-                paths.push(`<g transform="translate(${left} ${cy}) scale(${scale})"><path d="M0 -7 A7 7 0 0 1 0 7" fill="var(--canvas)" stroke="${color}" stroke-width="2.2"/><path d="M${join ? -32 : -10} 0H-5" stroke="${color}" stroke-width="2"/><path d="M-3 0l-7 -4v8Z" fill="${color}"/></g>`);
-            }
-        } else {
-            const dot = frame.querySelector(pin).getBoundingClientRect();
-            const x = dot.left + dot.width/2 - rect.left, sy = dot.top + dot.height/2 - rect.top;
-            const bend = card.right - rect.left + 21;
-            const end = rect.width;
-            path = 'M' + x + ' ' + sy + (pin.startsWith('.fields') ? ' v12 Q' + x + ' ' + (sy+19) + ' ' + (x+8) + ' ' + (sy+19) : '') +
-                ' C' + bend + ' ' + (pin.startsWith('.fields') ? sy+19 : sy) + ' ' + (bend-8) + ' ' + y + ' ' + (bend+9) + ' ' + y + ' H' + end;
-            paths.push(`<path d="M${end} ${y}l-6 -4v8Z" fill="${color}"/>`);
-
-        }
-        const hit = el.querySelector('.wire-hit');
-        if (hit) paths.push(`<path class="wire-path" data-action="${hit.dataset.action}" d="${path}" fill="none" stroke="transparent" stroke-width="15"/>`);
-        if (el.classList.contains('fresh')) paths.push(`<path d="${path}" stroke="${color}" stroke-width="9" opacity=".19" fill="none"/>`);
-        paths.push(`<path d="${path}" stroke="${color}" stroke-width="${width}" fill="none"/>`);
-    }
-    network.querySelector('svg').innerHTML = paths.join('');
-}
-const schemeSize = new ResizeObserver(drawScheme);
-let returnTo;
-function inspect(id) {
+let returnTo, inspectorScroll = 0, expanded = false;
+function inspect(id, restore = false) {
+    if (!restore) { expanded = false; inspectorScroll = 0; }
     returnTo = null;
     target = id;
-    const links = [];
-    for (const owner of [id, ...ids.filter(other => other !== id)]) for (const kind of Object.keys(modes)) {
-        refs(rules[owner][kind]).forEach((ref, i) => {
-            if (owner !== id && ref.id !== id) return;
-            const input = owner === id;
-            const action = (input ? 'gate/' : 'out/' + owner + '/') + kind + '/' + i;
-            const title = (kind === 'when' ? 'Opening gate' : 'Closing gate') +
-                (input ? ' from ' + names[ref.id] : ' to ' + names[owner]);
-            const detail = describe(ref);
-            links.push('<div class="piece-row" style="--role-color:' + tones[kind] + '">' +
-                row(action, kind === 'when' ? 'popen' : 'pclose', title, detail) +
-                button('delete/' + owner + '/' + kind + '/' + i, ic('trash'), 'discard', esc('Delete ' + title + ' ' + detail)) + '</div>');
+    const r = rules[id];
+    const section = kind => {
+        let flat = 0;
+        const list = rows(r[kind]);
+        const delay = kind === 'when' ? button('delay', r.delay ? delayLabel(r.delay) : 'Delay', 'delay') : '';
+        return list.length || (kind === 'when' && r.delay) ? '<div class="sec" style="--c:' + tones[kind] + '"><div class="sechead">' + modes[kind] + delay + '</div>' +
+            list.map((row, ri) => (ri ? '<em>or</em>' : '') + '<div class="gate">' +
+                (kind === 'when' ? button('gatemode/' + ri, row[0].live ? 'While true' : 'Once met', 'gmode') : '') +
+                row.map(ref => button('gate/' + kind + '/' + flat++, '<span>' + esc(describe(ref)) + '</span>' + ic('right', 's'), 'cond')).join('') + '</div>').join('') + '</div>' : '';
+    };
+    const fields = r.fields?.map(f => button('tracker/' + f.id,
+        '<span>' + esc(f.label) + '</span><small>' + esc(f.start ?? '') + '</small>' + ic('right', 's'), 'cond field')).join('');
+    const outgoing = [];
+    for (const owner of ids) for (const kind of Object.keys(modes)) {
+        refs(rules[owner][kind]).forEach((ref, index) => {
+            if (ref.id !== id) return;
+            outgoing.push(button(['out', owner, kind, index].join('/'),
+                '<span>' + names[owner] + '<small>' + modes[kind] + ' ' + esc(describe(ref)) +
+                '</small></span>' + ic('right', 's'), 'cond'));
         });
     }
-    show('inspect', names[id], scheme() + '<div class="piece-heading">Links</div>' +
-        (links.join('') || '<small>No connections yet.</small>'), 'when', false);
-    sheet.querySelector('.head h2').insertAdjacentHTML('afterend', button('content', ic('edit') + 'Edit content', 'edit-content'));
+    const owned = section('when') + section('until') +
+        (fields ? '<div class="sec"><div class="sechead">Tracker fields</div>' + fields + '</div>' : '');
+    const affects = outgoing.length ? '<details' + (expanded ? ' open' : '') + '><summary>Affects (' +
+        outgoing.length + ')</summary>' + outgoing.join('') + '</details>' : '';
+    show('inspect', names[id], '<small class="act">Keywords: ' + esc(r.entry.keys.join(', ') || 'None') + '</small>' +
+        (owned || affects ? owned + affects : '<small>Add a connection on the canvas.</small>'), 'when', false);
+    sheet.scrollTop = inspectorScroll;
+    sheet.querySelector('.head h2').insertAdjacentHTML('afterend', button('content', ic('edit') + 'Edit', 'edit-content') +
+        button('toggle', r.off ? 'Off' : 'On', 'sw' + (r.off ? '' : ' on')));
 }
 function openContent() {
     const entry = rules[target].entry;
@@ -356,51 +335,86 @@ function openContent() {
         '</textarea><div class="row actions">' + button('back', 'Cancel') + button('write', ic('check') + 'Save entry', 'commit') + '</div>');
 }
 function removeCondition(config, kind, index) {
-    const items = refs(config[kind]);
-    items.splice(index, 1);
-    if (items.length) config[kind] = combine(items, isAny(config[kind]));
-    else {
-        delete config[kind];
-        if (kind === 'when') delete config.live;
-    }
+    let n = Number(index);
+    const list = structuredClone(rows(config[kind]));
+    for (const row of list) { if (n >= 0 && n < row.length) { row.splice(n, 1); break; } n -= row.length; }
+    const kept = list.filter(r => r.length);
+    if (kept.length) config[kind] = kept; else delete config[kind];
 }
-function deleteLink(owner, kind, index, next) {
-    if (page !== 'delete') {
-        const ref = refs(next[owner][kind])[index];
-        return show('delete', 'Delete link?',
-            '<p>' + esc(names[owner] + ' ' + modes[kind].toLowerCase() + ' ' + describe(ref)) + '</p>' +
-            '<div class="row actions">' + button('back', 'Cancel') +
-            button('delete/' + owner + '/' + kind + '/' + index, ic('trash') + 'Delete link', 'commit') + '</div>', 'until', false);
+const delayLabel = n => 'After ' + n + (n === 1 ? ' reply' : ' replies');
+function editDelay() {
+    show('delay', names[target] + ' · Delay',
+        '<label>Completed replies after qualifying<input id="delay" inputmode="numeric" value="' +
+        (rules[target].delay ?? 0) + '"></label><small>Zero opens immediately. If no group stays true, the count resets.</small>' +
+        '<div class="notice" role="alert"></div><div class="row actions">' + button('setdelay', 'Save delay', 'commit') + '</div>');
+}
+function warn(message) {
+    const notice = $('.notice');
+    notice.textContent = message;
+    notice.scrollIntoView({ block: 'center' });
+}
+function saveConnection(next) {
+    for (const group of rows(next[target][mode])) {
+        const seen = new Map();
+        for (const ref of group) {
+            if (!ref.state) continue;
+            if (seen.has(ref.id)) return warn(seen.get(ref.id) === ref.state
+                ? 'This group already checks ' + describe(ref) + '.'
+                : names[ref.id] + ' cannot be in two states at once. Choose “On its own” to make an alternative.');
+            seen.set(ref.id, ref.state);
+        }
     }
-    removeCondition(next[owner], kind, Number(index));
-    returnTo = target;
+    const model = buildModel(entries(next));
+    const issue = model.issues.find(i => !i.warning);
+    const state = issue ? null : stateForScan([], model);
+    const loop = model.logic.find(n => state?.logic[n.key].reason?.startsWith('unstable dependency'));
+    const problem = issue?.message ?? (loop && state.logic[loop.key].reason);
+    if (problem) {
+        const path = problem.replace(/^(cannot open|unstable dependency): /, '').replace(/Demo\/(?:once-)?(\w+)/g, (_, id) => names[id] ?? id);
+        return warn(/cannot open|unstable dependency/.test(problem) ? 'Circular dependency in ' + path + '. Give one entry an independent way to open.' : path);
+    }
     save(next);
 }
 function begin(index) {
     slot = index;
-    any = isAny(rules[target][mode]);
-    live = !!rules[target].live;
+    let n = index;
+    const all = rows(rules[target][mode]);
+    homeRow = all.findIndex(row => { if (n < row.length) return true; n -= row.length; return false; });
+    homeIndex = n;
     draft = structuredClone(refs(rules[target][mode])[slot]);
-    if (draft) condition();
+    if (!draft) return;
+    live = !!draft.live;
+    goes = all[homeRow].length > 1 ? homeRow : -1;
+    condition();
 }
 function condition() {
     const adding = slot === undefined;
-    const multi = refs(rules[target][mode]).length + Number(adding) > 1;
-    const join = multi ? '<div class="setting">Match inputs' + choices('join', { all: 'AND', any: 'OR' }, any ? 'any' : 'all') + '</div>' : '';
+    const groups = others();
+    const join = groups.length ? '<div class="setting goes">Goes with' + choices('goes', Object.fromEntries([...groups.map((row, i) => [String(i), row.map(describe).join(' + ')]), ['-1', 'On its own']]), String(goes)) + '</div>' : '';
     const field = fieldOf(draft);
-    const detail = field ? '<label>' + esc(field.label) + (field.numeric ? '' : ' equals') + '</label><div class="row">' +
+    const detail = field ? '<label for="value">' + esc(names[draft.id] + ' · ' + field.label) + (field.numeric ? '' : ' equals') + '</label><div class="row">' +
         (field.numeric ? choices('op', { '=': '=', '>=': '≥', '<=': '≤' }, draft.op ?? '=') : '') +
-        '<input id="value" aria-label="Comparison value" value="' + esc(draft.value) + '"></div>' : '';
-    const behavior = mode === 'when' ? '<div class="setting">Opens' +
-        choices('memory', { once: 'Once met', live: 'While true' }, live ? 'live' : 'once') + '</div>' +
-        '<small>' + (live ? 'Returns to Waiting if the gate stops matching.' : 'Stays unlocked if the gate stops matching.') + '</small>' :
-        '<small>Closing lasts for the rest of this branch.</small>';
+        '<input id="value" aria-label="Comparison value" placeholder="' + (field.numeric ? 'Type a number, e.g. 60' : 'Type a value, e.g. detour') + '" value="' + esc(draft.value) + '"></div>' :
+        '<div class="setting">' + names[draft.id] + ' is' + choices('state', { waiting: 'Waiting', open: 'Open', closed: 'Closed' }, draft.state) + '</div>';
+    const behavior = mode === 'when' && goes < 0 ? '<div class="setting">Opens' +
+        choices('memory', { once: 'Once met', live: 'While true' }, live ? 'live' : 'once') + '</div>' : '';
     const scroll = page === 'condition' ? sheet.scrollTop : 0;
-    show('condition', names[target] + ' · ' + (mode === 'when' ? 'Opening gate' : 'Closing gate'),
-        scheme(true) + detail + join + behavior + '<div class="notice" role="alert"></div><div class="row actions">' +
+    show('condition', names[target] + ' · ' + modes[mode].toLowerCase(),
+        detail + join + behavior + '<div class="notice" role="alert"></div><div class="row actions">' +
         (!adding ? button('remove', ic('trash'), 'danger', 'Remove condition') : '') +
         button('apply', ic('check') + (adding ? 'Add condition' : 'Save condition'), 'commit') + '</div>', mode, !!returnTo);
     sheet.scrollTop = scroll;
+    ready();
+}
+// The save button says what is missing, so a blank value can't fail out of sight.
+function ready() {
+    const b = sheet.querySelector('[data-action="apply"]');
+    if (!b || !draft.field) return;
+    const numeric = fieldOf(draft).numeric, v = String(draft.value ?? '').trim();
+    const missing = !v ? (numeric ? 'Type a number first' : 'Type a value first') : numeric && !Number.isFinite(Number(v)) ? 'That needs to be a number' : '';
+    b.dataset.label ??= b.innerHTML;
+    b.disabled = !!missing;
+    b.innerHTML = missing || b.dataset.label;
 }
 function tracker(id) {
     editingField = id;
@@ -410,24 +424,49 @@ function tracker(id) {
         '"></label><label>When should the writer update it?<textarea rows="2" id="prompt">' + esc(f?.prompt ?? '') +
         '</textarea></label><div class="notice" role="alert"></div><div class="row actions">' + button('field', 'Save field', 'commit') + '</div>', 'field');
 }
+const turns = [];
+let simulation;
+function restart() {
+    const model = buildModel(entries(rules));
+    simulation = { model, state: stateForScan([], model), chat: [] };
+    for (const mes of turns) endTurn(mes);
+}
+function endTurn(mes) {
+    const { model, state, chat } = simulation;
+    chat.push({ is_user: true, mes });
+    scanLogic(state, model, chat, chat.length - 2);
+    chat.push({ is_user: false, mes: '' });
+    advanceLogic(state, model, chat.at(-1), chat.length - 1);
+}
 function preview() {
     target = null;
-    show('preview', 'Test a message', '<small>Try Edith’s detour to see what happens to Road and Mill.</small><label>User message<input id="message" value="' + esc(test) +
-        '"></label><div class="row">' + button('detour', 'Use detour', 'sub') + button('clear', 'Clear', 'sub') + '</div><div id="results"></div>', 'field', false);
+    restart();
+    show('preview', 'Test a message', '<small>End turn counts one empty reply. Reset starts over.</small><label>User message<input id="message" value="' + esc(test) +
+        '"></label><div class="row">' + button('detour', 'Use detour', 'sub') + button('step', 'End turn', 'sub') + button('clear', 'Reset', 'sub') + '</div><small id="count"></small><div id="results"></div>', 'field', false);
     if (!rules.edith.fields?.some(f => f.id === 'route')) sheet.querySelector('[data-action="detour"]').remove();
     check();
 }
 function check() {
-    const model = buildModel(entries(rules));
-    const state = stateForScan(test ? [{ is_user: true, mes: test }] : [], model);
+    const { model, chat } = simulation;
+    const state = structuredClone(simulation.state);
+    if (test) {
+        chat.push({ is_user: true, mes: test });
+        scanLogic(state, model, chat, chat.length - 2);
+        chat.pop();
+    }
+    $('#count').textContent = 'Completed replies: ' + turns.length;
+
     $('#results').innerHTML = ids.map(id => {
         const status = decision(model.nodes.get('Demo/' + id), state).status;
-        return row('inspect/' + id, 'entry', names[id] + ' · ' + upper(status), Object.keys(modes).filter(m => rules[id][m]).map(m => modes[m] + ' ' + refs(rules[id][m]).map(describe).join(isAny(rules[id][m]) ? ' or ' : ' and ')).join(' · '));
+        const detail = Object.keys(modes).filter(m => rules[id][m]).map(m =>
+            modes[m] + ' ' + rows(rules[id][m]).map(group => group.map(describe).join(' and ')).join(' or '));
+        if (rules[id].delay) detail.push(delayLabel(rules[id].delay));
+        return row('inspect/' + id, 'entry', names[id] + ' · ' + upper(status), detail.join(' · '));
     }).join('');
 }
 sheet.oninput = e => {
     if (e.target.id === 'message') { test = e.target.value; check(); }
-    if (e.target.id === 'value') { draft.value = e.target.value; $('.inputs .focus-wire span').textContent = caption(draft); }
+    if (e.target.id === 'value') { draft.value = e.target.value; $('.notice').textContent = ''; ready(); }
 };
 // A drag on the canvas can suppress the next synthesized touch click in Chrome.
 // Commit on a clean tap and leave mouse/keyboard activation to click.
@@ -452,32 +491,50 @@ sheet.onclick = e => {
     const action = control?.dataset.action;
     if (!action) return;
     const [cmd, v, m, index] = action.split('/');
+    if (page === 'inspect') {
+        inspectorScroll = sheet.scrollTop;
+        expanded = !!sheet.querySelector('details[open]');
+    }
     const next = structuredClone(rules);
     switch (cmd) {
         case 'home': return home();
-        case 'back': return inspect(returnTo ?? target);
-        case 'content': return openContent();
+        case 'back': return inspect(returnTo ?? target, true);
+        case 'content': returnTo = target; return openContent();
+        case 'toggle': next[target].off = !next[target].off; returnTo = target; return save(next);
+        case 'state': draft.state = v; return condition();
         case 'write':
             next[target].entry = { keys: $('#keywords').value.split(',').map(k => k.trim()).filter(Boolean), text: $('#entry-text').value };
             returnTo = target;
             return save(next);
-        case 'delete': return deleteLink(v, m, index, next);
+        case 'delay': returnTo = target; return editDelay();
+        case 'setdelay': {
+            const raw = $('#delay').value.trim();
+            if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) return warn('Enter a whole number of replies, zero or more.');
+            if (Number(raw)) next[target].delay = Number(raw);
+            else delete next[target].delay;
+            return save(next);
+        }
         case 'inspect': return inspect(v);
         case 'out': returnTo = target; target = v; mode = m; return begin(Number(index));
         case 'gate': returnTo = target; mode = v; return begin(Number(m));
-        case 'join': any = v === 'any'; return condition();
+        case 'goes': goes = Number(v); return condition();
+        case 'gatemode': {
+            const row = (next[target].when = structuredClone(rows(next[target].when)))[v];
+            const on = !row[0].live;
+            row.forEach(ref => ref.live = on);
+            returnTo = target;
+            return save(next);
+        }
         case 'memory': live = v === 'live'; return condition();
-        case 'remove': removeCondition(next[target], mode, slot); return save(next);
+        case 'remove':
+            removeCondition(next[target], mode, slot);
+            return saveConnection(next);
         case 'apply': {
             if (draft.field && !draft.value.trim()) { $('.notice').textContent = 'Enter a value to compare.'; return; }
             if (draft.field && fieldOf(draft).numeric && !Number.isFinite(Number(draft.value))) { $('.notice').textContent = 'Enter a number.'; return; }
-            const items = refs(next[target][mode]);
-            items[slot ?? items.length] = draft;
-            next[target][mode] = combine(items, any);
-            if (mode === 'when') next[target].live = live;
-            const issue = buildModel(entries(next)).issues.find(i => !i.warning);
-            if (issue) { $('.notice').textContent = issue.message; return; }
-            return save(next);
+            next[target][mode] = proposed().map(row => row.map(({ fresh, ...ref }) => ref));
+            returnTo ??= target;
+            return saveConnection(next);
         }
         case 'op': draft.op = v; return condition();
         case 'tracker': returnTo = target; return tracker(v);
@@ -493,8 +550,10 @@ sheet.onclick = e => {
             if (f.numeric && !Number.isFinite(Number(f.start))) { $('.notice').textContent = 'Enter a number.'; return; }
             return save(next);
         }
-        case 'detour': case 'clear':
-            test = cmd === 'clear' ? '' : '[' + rules.edith.fields.find(f => f.id === 'route').label + ': detour]';
+        case 'step': case 'detour': case 'clear':
+            if (cmd === 'step') { turns.push(test); endTurn(test); }
+            if (cmd === 'clear') { turns.length = 0; restart(); }
+            test = cmd !== 'detour' ? '' : '[' + rules.edith.fields.find(f => f.id === 'route').label + ': detour]';
             $('#message').value = test;
             return check();
     }
@@ -584,20 +643,28 @@ function selectRow(row) {
     canvas.overlay({ sel: new Set([from]), loose: { from, at, color },
         onLoose(hit) { if (hit?.card && hit.card !== from) chooseCard(key(hit.card)); } });
 }
-lists.onclick = e => { const row = e.target.closest('button'); if (row) selectRow(row); };
+// Auto-pan can put a choice under the finger that just opened the list.
+let listPress;
+lists.onpointerdown = e => { listPress = e.target.closest('button'); };
+lists.onclick = e => {
+    const row = e.target.closest('button');
+    if (row && (!e.detail || row === listPress)) selectRow(row);
+    listPress = null;
+};
 function chooseCard(id) {
     if (armed === 'tracker') { home(); target = id; tracker(); return; }
     if (!selected) return unfold(id);
-    if (source === id) { canvas.overlay(null); selected = null; unfold(id); return; }
+    if (source === id) return banner('Choose a different entry. A link needs two entries.');
     const ref = selected;
     const kind = armed === 'opens' ? 'when' : 'until';
     home();
     target = id;
     mode = kind;
-    slot = undefined;
-    any = isAny(rules[id][mode]);
+    slot = homeIndex = undefined;
     draft = ref;
-    live = !!rules[id].live;
+    live = false;
+    goes = -1;
+    homeRow = rows(rules[id][mode]).length;
     condition();
 }
 function arm(piece) {
@@ -713,6 +780,149 @@ strip.addEventListener('click', e => {
     if (e.detail === 0 && chip && !chip.disabled) arm(chip.dataset.piece);
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') home(); });
+let parked = null, savedTransform, savedCentres;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const inFocus = () => vp.classList.contains('focusing');
+const focusRouter = createLinkEngine({ tension: .22, scales: [1, .6], clearance: 6, stub: 7 });
+// Screen centres of what is drawn now, so the next arrangement can slide from there.
+function centres() {
+    const at = new Map();
+    for (const id of ids) {
+        const el = inFocus() ? vp.querySelector('.node[data-of="' + id + '"], .keep[data-id="id:' + id + '"]') : cardOf(id);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        at.set(id, [r.left + r.width / 2, r.top + r.height / 2]);
+    }
+    return at;
+}
+function slide(el, from) {
+    if (!from || reduced.matches || !el) return;
+    el.getAnimations().forEach(animation => animation.cancel());
+    const r = el.getBoundingClientRect();
+    const k = inFocus() ? 1 : canvas.camera.scale;
+    el.animate([{ transform: 'translate(' + (from[0] - r.left - r.width / 2) / k + 'px,' + (from[1] - r.top - r.height / 2) / k + 'px)' },
+        { transform: 'none' }], { duration: 240, easing: 'ease-out' });
+}
+function unfocus() {
+    if (!inFocus()) return;
+    vp.classList.remove('focusing');
+    for (const n of world.querySelectorAll('.fx')) n.remove();
+    if (parked) { parked.card.style.cssText = parked.css; parked.card.classList.remove('keep'); parked = null; }
+    world.style.transform = savedTransform;
+}
+// A temporary arrangement. Card memory and camera are never written, so closing restores the author's layout.
+function focusView() {
+    const was = savedCentres ?? centres();
+    const leaving = inFocus() || !!savedCentres;
+    savedCentres = null;
+    unfocus();
+    if (!['inspect', 'condition', 'delay', 'tracker'].includes(page)) {
+        if (leaving) for (const [id, from] of was) slide(cardOf(id), from);
+        return;
+    }
+    const ins = [], outs = [];
+    for (const kind of Object.keys(modes)) {
+        const list = page === 'condition' && draft && kind === mode ? proposed() : rows(rules[target][kind]);
+        list.forEach((row, group) => row.forEach(ref => ins.push({ id: ref.id, kind, group, fresh: !!ref.fresh })));
+        for (const id of ids) if (refs(rules[id][kind]).some(ref => ref.id === target)) outs.push({ id, kind });
+    }
+    const width = vp.clientWidth;
+    const height = sheet.getBoundingClientRect().top - vp.getBoundingClientRect().top;
+    const mid = height / 2;
+    vp.classList.add('focusing');
+    savedTransform = world.style.transform;
+    world.style.transform = 'none';
+    const mixed = ins.some(a => ins.some(b => b.kind === a.kind && b.group !== a.group) &&
+        ins.some(b => b !== a && b.kind === a.kind && b.group === a.group));
+    const half = Math.max(43, Math.min(62, width / 2 - (mixed ? 134 : 100)));
+    const side = Math.max(44, Math.min(66, width / 2 - half - (mixed ? 68 : 40)));
+    const card = cardOf(target);
+    parked = { card, css: card.style.cssText };
+    card.classList.add('keep');
+    Object.assign(card.style, { left: width / 2 - half + 'px', top: mid - 30 + 'px', width: half * 2 + 'px', height: '60px' });
+    const wires = [], stubs = [], badges = [];
+    const home_ = id => memory.cards['id:' + id];
+    const left = width / 2 - half, right = width / 2 + half;
+    const column = (list, incoming) => {
+        // Side from the link, order from the author's layout; members of one gate stay together.
+        const mean = l => l.reduce((n, v) => n + v, 0) / l.length;
+        const weight = x => incoming ? mean(list.filter(o => o.kind === x.kind && o.group === x.group).map(o => home_(o.id).y)) : home_(x.id).y;
+        const unique = [...new Set([...list].sort((p, q) => weight(p) - weight(q) || home_(p.id).y - home_(q.id).y).map(x => x.id))];
+        const step = Math.min(66, (height - 12) / Math.max(unique.length, 1));
+        const y = id => mid + (unique.indexOf(id) - (unique.length - 1) / 2) * step;
+        const x = () => incoming ? 4 : width - side - 4;
+        for (const id of unique) {
+            const b = document.createElement('button');
+            const mine = incoming && page === 'condition' && list.some(o => o.id === id && o.fresh);
+            b.className = 'fx node' + (mine ? (slot === undefined ? ' hot new' : ' hot') : '');
+            b.dataset.of = id;
+            b.textContent = names[id];
+            b.onclick = e => { if (page === 'inspect' && (!e.detail || downOn === b)) inspect(id); };
+            Object.assign(b.style, { width: side + 'px', left: x() + 'px', top: y(id) - 17 + 'px' });
+            world.append(b);
+            slide(b, was.get(id));
+        }
+        const wire = (from, to, kind, fresh, head) => wires.push({ id: 'fx' + wires.length, from, to, kind, fresh, head });
+        const port = (id, at) => ({ x: at, y: y(id), n: [1, 0], card: id });
+        if (!incoming) {
+            const rank = k => mean(list.filter(o => o.kind === k).map(o => y(o.id)));
+            const upper = rank('until') < rank('when') ? 'until' : 'when';
+            for (const { id, kind } of list) wire({ x: right, y: mid + (kind === upper ? -10 : 10), n: [1, 0], card: target },
+                { x: x(), y: y(id), n: [-1, 0], card: id }, kind, false, true);
+            return;
+        }
+        for (const kind of Object.keys(modes)) {
+            const mineKind = list.filter(o => o.kind === kind);
+            const groups = [...new Set(mineKind.map(o => o.group))].map(g => mineKind.filter(o => o.group === g));
+            const cy = mid + (kind === 'when' ? -15 : 15);
+            const inlet = { x: left, y: cy, n: [-1, 0], card: target };
+            const many = groups.length > 1;
+            const or = { x: left - 17, y: cy, n: [-1, 0], card: target };
+            const next = many ? or : inlet;
+            if (many) { badges.push([or.x, cy, kind, true]); stubs.push([or.x, cy, left, cy, kind, true]); }
+            for (const group of groups) {
+                if (group.length === 1) { wire(port(group[0].id, side + 4), next, kind, group[0].fresh, !many); continue; }
+                const and = { x: left - (many ? 45 : 17), y: many ? mean(group.map(o => y(o.id))) : cy, n: [-1, 0], card: target };
+                badges.push([and.x, and.y, kind, false]);
+                for (const o of group) wire(port(o.id, side + 4), and, kind, o.fresh, false);
+                if (many) wire({ x: and.x, y: and.y, n: [1, 0], card: target }, or, kind, false, false);
+                else stubs.push([and.x, cy, left, cy, kind, true]);
+            }
+        }
+    };
+    column(ins, true);
+    column(outs, false);
+    focusRouter.setObstacles([]);
+    focusRouter.layout(wires);
+    slide(card, was.get(target));
+    let svg = '';
+    const head = (x, y, c) => '<path fill="' + c + '" d="M' + x + ' ' + y + 'l-7,-4v8Z"/>';
+    for (const { id, to, kind, fresh, head: tip } of wires) {
+        const c = fresh && page === 'condition' ? 'var(--gold)' : tones[kind], d = focusRouter.path(id).d;
+        if (fresh && page === 'condition') svg += '<path fill="none" stroke-width="9" opacity=".3" stroke="' + c + '" d="' + d + '"/>';
+        svg += '<path fill="none" stroke-width="2" stroke="' + c + '" d="' + d + '"/>' + (tip ? head(to.x, to.y, c) : '');
+    }
+    for (const [x1, y1, x2, y2, kind] of stubs) svg += '<path stroke-width="2" stroke="' + tones[kind] + '" d="M' + x1 + ' ' + y1 + 'L' + x2 + ' ' + y2 + '"/>' + head(x2, y2, tones[kind]);
+    for (const [x, y, kind, alt] of badges) { junction(world, x, y, kind, alt); world.lastChild.classList.add('fx'); }
+    world.insertAdjacentHTML('afterbegin', '<svg class="fx" width="' + width + '" height="' + height + '">' + svg + '</svg>');
+    if (!leaving && !reduced.matches) world.firstChild.animate([{ opacity: 0 }, { opacity: 0, offset: .6 }, { opacity: 1 }], 340);
+}
+// While focused the canvas does not pan: a tap on a name recenters, a tap on empty space closes.
+// Only a press that STARTED in the focus view counts: the tap that opened it still has a click coming.
+let downOn = null;
+$('main').addEventListener('pointerdown', e => {
+    downOn = inFocus() && vp.contains(e.target) ? e.target : null;
+    if (downOn) e.stopPropagation();
+}, true);
+vp.addEventListener('click', e => { const began = downOn;
+    downOn = null;
+    if (inFocus() && began && !e.target.closest('.node, .card')) home(); });
+new ResizeObserver(() => {
+    if (inFocus()) focusView();
+}).observe(vp);
+vp.addEventListener('wheel', e => {
+    if (inFocus()) { e.stopImmediatePropagation(); e.preventDefault(); }
+}, { capture: true, passive: false });
 draw();
 home();
 

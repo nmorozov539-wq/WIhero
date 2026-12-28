@@ -11,6 +11,10 @@ CHROMIUM=/usr/bin/google-chrome-stable node e2e/wihero-0491-back.mjs
 
 The first covers Current chat, character menus, linking, badges, Global, Hero export and wide touch gestures. The second covers Back, unfinished keywords and bracket pairing. Hardware keyboards, physical rotation and live character saves need separate device or host checks.
 
+## Standalone Logic V2 phone study
+
+Run `CHROMIUM=/usr/bin/google-chrome-stable node e2e/mobile-v2/check.mjs` after rebuilding [the study](../docs/design/mobile-v2.md). This uses synthetic touch and viewport resizing, with no SillyTavern host. To use Webpack from an adjacent SillyTavern checkout, run `NODE_PATH=../../SillyTavern/node_modules node e2e/mobile-v2/build.mjs` with the correct path for your checkout.
+
 ## Other suites
 
 Use disposable data for checks that open SillyTavern and modify books or chats.

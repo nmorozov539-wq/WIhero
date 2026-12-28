@@ -22,6 +22,7 @@ These describe the implementation. Add a page when we revisit a piece.
 
 These are working discussions. A decision here can still be waiting for implementation.
 
+- [Mobile editor roadmap](design/mobile-v2.md) covers the phone study and the path to integration.
 - [Logic V2](design/logic-v2.md) records [who owns each rule](design/logic-v2.md#objects-and-ownership), the four states, firing history, [single-parent packs](design/logic-v2.md#scenes-and-packs) and [masks and aliases](design/logic-v2.md#masks-and-aliases).
 - [Tracker porn](design/tracker-porn.md) explores writable fields and the conditions they feed.
 - [Switches and rotating pools](design/switches-v2.md) preserves the shelved switch proposal and the tavern example for revisiting event pools after the base engine is usable.
