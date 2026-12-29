@@ -50,8 +50,8 @@ These rules apply to ordinary entries. An enabled entry with no restrictions sta
 | --- | :---: | :---: | :---: | :---: |
 | Supply lore under ST activation rules | No | No | Yes | No |
 | Evaluate gates and change masks | No | Yes | Yes | No |
-| Accept tracker writes | No | Yes | Yes | No |
-| Teach tracker instructions | No | Subject to field gate | Subject to field gate | No |
+| Accept tracker writes | No | No | Yes | No |
+| Eligible to supply tracker instructions | No | No | Yes | No |
 | Let other gates read current field values | No | No | Yes | No |
 | Answer a state query | No | Waiting | Open | Closed |
 
@@ -63,9 +63,9 @@ These rules apply to ordinary entries. An enabled entry with no restrictions sta
 
 ### Waiting and conditions
 
-A Waiting entry can accept a new value and teach the writer how to update it. Another entry cannot query that value until the owner opens. A gate may still test whether the owner is Waiting. A mask can change while the entry waits, ready for its next delivery.
+Trackers follow their owner's effective state, including restrictions inherited from packs. Only Open entries accept writes, expose field values to gates and qualify to send tracker instructions. Returning to Waiting preserves stored values. They become available again when the entry reopens.
 
-Each field can have its own optional [teaching gate](tracker-porn.md#when-a-field-listens). It controls only the instruction sent to the writer. There is no separate listening gate. The owner's effective state determines whether the field can accept writes.
+A gate can still test whether the owner is Waiting. A mask can change while the entry waits, ready for its next delivery. [When to send tracker instructions](tracker-porn.md#prompt-caching-and-cost) remains an architecture question.
 
 ### Tracker timing
 

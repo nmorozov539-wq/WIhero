@@ -35,6 +35,8 @@ A bank of ideas for WI Hero. A rough thought belongs here as much as a worked ex
 
 ## Explored
 
+**Per-field teaching gates (shelved).** Restricting instructions separately from writes adds wiring for a narrow use case. A writer may lack the context to track a hidden event anyway. [Trackers follow their entry](design/tracker-porn.md#when-a-field-listens), so ordinary gates can cover scene-specific tracking.
+
 ### Orphaned books
 
 Riv imports characters and their books to read them, then deletes the characters. The books stay behind. A “Delete its book too?” prompt could solve the problem at deletion time. A remembered link history could help with later cleanup, but only for links observed since installation.

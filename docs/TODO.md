@@ -7,6 +7,7 @@ Agreed work and investigations. Pick by topic. The order here carries no priorit
 The immediate goal is a usable [Logic V2 base](design/logic-v2.md). Use Puppet Game to check the presentation, Edith's configuration updates and Anouk's and Jiho's scenes. Defer [event pools](design/switches-v2.md#the-rotating-pool-concept) until the base works.
 
 - [ ] Implement [Trackers V2](design/tracker-porn.md). Resolve the outstanding timing questions with concrete chat examples.
+- [ ] Compare [tracker instruction delivery costs with prompt caching](design/tracker-porn.md#prompt-caching-and-cost) during the architecture pass.
 - [ ] Stress-test [pack relationships and state gates](design/logic-v2.md#questions-for-implementation) with a single parent, a member’s own requirements, cross-pack gates and circular dependencies.
 - [ ] Verify [V2 greeting gates](design/logic-v2.md#greetings-and-packs) with two characters sharing an Alt number, group chats, broken references, alternative rows and unrestricted lore. Review migration of existing greeting links.
 - [ ] Try to reproduce the reported flash on a Permanent switch root. The first-reply roll itself is expected.

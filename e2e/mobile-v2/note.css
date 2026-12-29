@@ -1,0 +1,76 @@
+.note-tab,.note-page{display:flex;flex-direction:column;min-height:0;flex:1}
+.note-tab{position:absolute;inset:0;z-index:40;background:var(--tint)}
+.note-tab .en-top{position:sticky;top:0;z-index:3;background:var(--tint);padding:5px 12px;border-bottom:1px solid var(--line2)}
+.note-tab .sp{text-align:left;padding-left:6px;color:var(--muted);font-size:14px}
+.note-tab .finish-note{font-weight:600;color:var(--accent);min-height:42px}
+.note-tab .en h1{margin-top:12px}
+.note-tab .en{padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.note-tab .content-h{border-top:1px solid var(--line2);margin-top:14px}
+.note-modes{display:flex;position:relative;margin-right:10px;gap:2px}
+.note-modes::before{content:"";position:absolute;inset:5px 0;border-radius:10px;background:#121318}
+.note-modes button{position:relative;display:grid;place-items:center;width:42px;height:44px;color:var(--muted)}
+.note-modes button[aria-pressed=true]{color:var(--accent)}
+.note-modes button[aria-pressed=true]::before{content:"";position:absolute;inset:7px 2px;background:#efa95e24;border-radius:8px}
+.note-modes svg.i{width:19px;height:19px}
+.note-tab .view{overflow-anchor:none;scrollbar-gutter:stable}
+
+.field-area{position:relative}
+.edit-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.field-sheet small{font-size:13px;color:var(--muted)}
+.field-sheet button{border-radius:10px;font-size:14px;min-height:42px;flex:auto;background:var(--surface);text-align:center;padding:0 9px;font-weight:600}
+.note-tab .hot{background:var(--accent);color:#17191d}
+.field-sheet{padding:10px 18px max(16px,env(safe-area-inset-bottom))}
+.field-sheet h2,.field-sheet .help{margin:8px 0}
+.field-sheet label{display:block;color:var(--muted);font-size:13px;margin:12px 0}
+.field-sheet input,.field-sheet textarea,.field-sheet select{display:block;padding:10px;width:100%;border:1px solid var(--line);border-radius:10px;background:#17181d;color:var(--fg);font-size:16px;min-height:44px;margin:5px 0}
+.field-sheet textarea{min-height:84px;resize:vertical}
+.field-sheet .remove-field{background:none;color:var(--accent);padding:0}
+.field-error{color:#ff998b;font-size:14px}
+.edit-actions{margin-top:12px}
+@media(max-width:365px){.note-tab .en{padding-inline:14px}}
+.note-tab .bookline:disabled{opacity:1}
+.field-paint{position:relative;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;font:17px/1.94 var(--serif);min-height:105px;cursor:text}
+.field-paint>.plain:first-child:last-of-type:empty::before{content:'Place your first field here';color:var(--muted);font:15px var(--sans)}
+.field-paint .pin{position:absolute;width:2px;height:21px;background:var(--accent);pointer-events:none}
+.field-token,.chosen{user-select:none;-webkit-user-select:none}
+.field-token{display:inline-flex;align-items:baseline;color:#ffcb90;background:#efa95e18;border-radius:6px;max-width:100%;vertical-align:baseline}
+.field-grip{display:inline-grid;place-items:center;touch-action:none;width:26px;height:28px;flex:none;color:var(--accent);cursor:grab;vertical-align:middle}
+.field-grip svg.i{width:18px;height:18px}
+.field-grip.dragging,.add-tracker.dragging{background:var(--accent);color:var(--tint);border-radius:6px;cursor:grabbing}
+.field-value{line-height:1.55;padding-right:6px;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.field-value.missing{text-decoration:underline dotted;text-underline-offset:4px}
+.chosen{display:block;background:#2c2826;box-shadow:inset 0 0 0 1px #efa95e80;border-radius:12px;padding:2px 9px 9px;margin:6px 0;font:14px/1.35 var(--sans);cursor:default}
+.field-head,.syntax,.field-controls{display:flex;align-items:center;gap:6px}
+.preset-picker{color:#ffcb90;background:#2c2826;font:13px monospace;border:0;min-height:38px;cursor:pointer;margin-right:auto;padding:0 6px}
+.field-head button{display:grid;place-items:center;width:34px;height:36px;color:var(--accent)}
+
+.field-head .collapse{margin-right:-5px}
+.field-head svg.i{width:19px;height:19px}
+.syntax{color:var(--accent);font:18px monospace}
+.note-tab .syntax input,.note-tab .syntax textarea{background:#19191d;color:var(--fg);border:0;border-radius:7px;min-width:0;padding:9px 7px;font:16px/1.4 var(--sans);min-height:40px}
+.note-tab .syntax input{width:33%;color:#ffcb90}
+.note-tab .syntax textarea{flex:1;max-height:160px;field-sizing:content}
+.field-controls{margin-top:8px;gap:4px}
+.field-controls button,.field-controls select{flex:1;min-width:0;font:600 13px var(--sans);border:0;text-align:center;border-radius:7px;color:var(--fg);padding:0 3px;height:37px;background:#ffffff0b}
+.field-controls select{color:var(--accent);background:#3b322b}
+.chosen small:not(:empty),.chosen .field-error:not(:empty){display:block;font-size:12px;margin:6px 0}
+.chosen small{color:var(--muted)}
+.field-sheet>.remove-field{margin-right:16px}
+
+.field-ghost{position:fixed;pointer-events:none;z-index:50;transform:translateX(-50%);background:var(--accent);color:var(--tint);padding:5px 10px;border-radius:8px;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:600;box-shadow:0 4px 12px #0005}
+.field-grip{-webkit-touch-callout:none}
+
+.text-fields{position:relative;margin-top:8px}
+.note-tab .text-fields textarea,.text-mirror{font:17px/2.16 var(--serif);font-kerning:none;white-space:pre-wrap;overflow-wrap:anywhere;max-height:none;min-height:105px;width:100%;margin:0;padding:0;border:0}
+.text-mirror{position:absolute;inset:0;overflow:hidden;color:transparent;pointer-events:none}
+.text-mirror mark{background:#efa95e29;color:transparent;border-radius:4px;box-shadow:inset 0 -1px #efa95e96}
+.text-mirror mark.current{background:#efa95e40}
+.note-tab .text-fields textarea{position:relative;caret-color:var(--accent)}
+.text-warning{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#ff998b;padding:6px 0}
+.text-warning button{color:var(--fg);background:var(--raised);border-radius:8px;padding:9px}
+
+.add-tracker{position:sticky;bottom:max(12px,env(safe-area-inset-bottom));display:grid;place-items:center;margin:14px 0 0 auto;width:46px;height:46px;border-radius:14px;color:var(--accent);background:#382c22;border:1px solid #efa95e66;touch-action:none;cursor:grab;-webkit-touch-callout:none}
+.add-tracker.has-selection,.add-tracker:active{background:var(--accent);color:var(--tint)}
+.add-tracker svg.i{width:24px;height:24px}
+
+.active-field-label{position:absolute;transform:translateY(-100%);pointer-events:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent);font:600 11px/14px var(--sans)}

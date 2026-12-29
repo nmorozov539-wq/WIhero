@@ -55,19 +55,21 @@ The exact prompt wording and delivery are deferred. Whether to send one message 
 
 ## When a field listens
 
-In [Logic V2](logic-v2.md#waiting-and-conditions), Waiting entries can accept writes and teach the writer. Other entries can query their field values only once the owner is Open.
+In [Logic V2](logic-v2.md#waiting-and-conditions), trackers work only while their owner is effectively Open. Waiting pauses writes, instructions and access to field values. Reopening restores access to the stored values. For example, put a Clues tracker on the Open investigation entry if its value unlocks a Waiting quest.
 
-Today an open slot can receive a write even when its entry's keywords did not match. With teaching enabled, its instructions can reach the writer without the entry's biography. An entry waiting on its gate or closed does not listen. See [the shipped rules](../mechanics/trackers.md).
+We shelved per-field teaching gates. Ordinary entry and pack gates can already limit tracking to a scene. See the [shipped rules](../mechanics/trackers.md) for the current whole-slot implementation.
 
-Each field has an optional **teaching gate**. For example, an Outcome field outside Search can teach only while Search is Open. Without a gate, the field has no extra teaching restriction. Off and Closed owners cannot teach.
+### Prompt caching and cost
 
-There is no listening gate. Waiting and Open owners can accept writes even when their lore was absent from the prompt or their teaching gate was unmet. Only Open owners expose values to other gates.
+Does rotating tracker instructions in and out actually save money? Compare sending instructions for every Open entry with sending them only for Open entries whose lore reaches the model on that request. An Open entry can miss a keyword match or lose its place under the lore budget. It still accepts writes under either policy.
 
-Defer prompt assembly and caching to the architecture discussion. Test a permanent inventory and a book with dozens of occasional characters. Check that instructions do not expose withheld lore.
+Replay the same turns with a permanent inventory and a cast of occasional characters. Compare total billed cost across the chat, including cache writes, cache reads and uncached input where the provider reports them. Check how much of the prompt stays reusable when instructions change, including changes to current tracker values. A shorter prompt could cost more if it breaks reuse of a long prefix.
+
+Also check whether the writer has enough context to update each field when its owner's lore is absent. Leave delivery and placement to the architecture pass. The mobile editor needs no control for this decision.
 
 ## What a condition can read
 
-An authored starting value counts immediately. Gold starting at `120` satisfies `Gold ≥ 100` before the first reply. The writer can omit an unchanged balance indefinitely. A later write of `120` is a write even though the balance did not change. Starting a chat with that balance does not itself choose a write-triggered route.
+An authored starting value counts as soon as its owner is Open. If the owner starts Open, Gold starting at `120` satisfies `Gold ≥ 100` before the first reply. The writer can omit an unchanged balance indefinitely. A later write of `120` is a write even though the balance did not change. Starting a chat with that balance does not itself choose a write-triggered route.
 
 An explicit clear leaves the value unset for live comparisons. A remembered qualification survives. Resetting to an authored value would restore its comparisons. How to expose reset and render a cleared field, especially a written mask with fallback text, remains open.
 
