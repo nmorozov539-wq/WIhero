@@ -321,3 +321,15 @@
 #sheet [hidden]{display:none!important}
 
 }
+
+.hero-workspace .vp.focusing { background-image: none; }
+.hero-workspace .card[data-strategy]::before {
+    content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px;
+    width: 4px; background: var(--s-key); border-radius: 4px; pointer-events: none;
+}
+.hero-workspace .card[data-strategy="perm"]::before { background: var(--s-perm); }
+.hero-workspace .card[data-strategy="vec"]::before { background: repeating-linear-gradient(var(--s-vec) 0 5px, transparent 5px 8px); }
+.hero-workspace #pack-name::placeholder { color: #b8bac5; opacity: .48; }
+.hero-workspace .pack-preview { position: absolute; border: 2px dashed var(--pack); background: color-mix(in srgb,var(--pack) 12%,transparent); pointer-events: none; z-index: 8; }
+.pselacts { flex-wrap: wrap; }
+.hero-workspace .drop-outline { position: absolute; border: 2px dashed var(--accent); border-radius: 10px; pointer-events: none; z-index: 8; }

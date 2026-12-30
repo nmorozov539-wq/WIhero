@@ -444,6 +444,14 @@ export function createHeroShell(A) {
                 book, library, history: undoHistory, prefs: () => bookSettings(settings, book),
                 template: A.template, saveSettings, ctx, active: A.active, greetingFp: A.greetingFp,
                 layer, changed: () => heroAround(book, data), undo: () => historyStep(false),
+                drawerSelection() {
+                    if (!H.psel?.size) return null;
+                    const keys = [...H.psel].filter(uid => data.entries[uid]).map(uid => cardKey(data.entries[uid]));
+                    H.psel = null;
+                    H.panel = false;
+                    heroPanel(book, data);
+                    return keys;
+                },
                 noteTab: openHeroTab, greetings: () => chatGreetings(data, book),
                 explaining: () => !!H.explain, wheel: () => deskSettings().wheel,
             });

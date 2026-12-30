@@ -20,23 +20,44 @@ export function catalogue(characters) {
             ref: { char: c.avatar, greeting, fp: greetingFingerprint(text, getStringHash) } }] : []));
 }
 
+// Only relationships require a card. Keeping the rest of the book in rules lets
+// the drawer place a native entry without creating Hero metadata for it.
+export function connected(rules) {
+    const required = new Set();
+    for (const [id, r] of Object.entries(rules)) {
+        const link = other => { required.add(id); required.add(other); };
+        if (r.parent) link(r.parent);
+        for (const a of r.aliases ?? []) link(a.pack);
+        for (const gate of [r.when, r.until, ...(r.aliases ?? []).map(a => a.when), ...(r.masks ?? []).map(m => m.when)]) {
+            for (const ref of gate?.flat() ?? []) link(ref.id ?? ref.moment);
+        }
+    }
+    return required;
+}
+
 // Plain native entries get a provisional ID. Only an edit or a reference
 // promotes one into the book. Never reinterpret legacy pieces as V2.
 export function readGraph(data, openings, layout = {}) {
     const taken = bookIds(data);
     const rules = Object.create(null);
     const cards = {};
-    const greetingId = ref => {
+    const greetingId = (ref, saved) => {
         const existing = Object.keys(rules).find(k => same(rules[k].opening?.ref, ref));
         if (existing) return existing;
-        const id = freshId(taken, 'opening');
+        const id = saved ?? freshId(taken, 'opening');
         const g = openings.find(o => o.ref.char === ref.char && o.ref.greeting === ref.greeting &&
             (ref.fp == null || String(ref.fp) === String(o.ref.fp)));
         const label = g?.label ?? (ref.char + ' · ' + ref.greeting);
         rules[id] = { label, opening: { label, ref, text: g?.text ?? '', missing: !g } };
         return id;
     };
-    for (const ref of layout.openings ?? []) greetingId(ref);
+    for (const [index, ref] of (layout.openings ?? []).entries()) {
+        const saved = layout.openingIds?.[index];
+        if (saved && /^opening[0-9]+$/.test(saved) && !taken.has(saved)) {
+            taken.add(saved);
+            greetingId(ref, saved);
+        } else greetingId(ref);
+    }
     for (const e of Object.values(data.entries)) {
         const config = rawConfig(e);
         if (config && (!config.logic || config.logic.manifest)) continue;
@@ -48,7 +69,7 @@ export function readGraph(data, openings, layout = {}) {
         const r = rules[id] = { ...logic, label, uid: e.uid,
             entry: { ...structuredClone(native), keys: key ?? [], text: content ?? '' },
             off: logic.moment || logic.pack ? logic.enabled === false : !!disable };
-        if (logic.pack) r.frame = { name: label, w: 240, h: 174, ...layout.frames?.[id] };
+        if (logic.pack) r.frame = { name: label, w: 240, h: 180, ...layout.frames?.[id] };
         if (logic.fields) {
             r.text ??= content ?? '';
             for (const f of r.fields) f.start = f.list ? f.start ?? [] : String(f.start ?? '');
@@ -56,7 +77,12 @@ export function readGraph(data, openings, layout = {}) {
         for (const kind of ['when', 'until']) if (logic[kind]) r[kind] = readV2Gate(e, kind, greetingId);
     }
     const ids = Object.keys(rules);
-    let y = 16;
+    const required = connected(rules);
+    let y = 24;
+    for (const [key, card] of Object.entries(layout.cards ?? {})) {
+        const height = layout.frames?.[key.slice(3)]?.h ?? 60;
+        y = Math.max(y, Math.ceil((card.y + height + 48) / 12) * 12);
+    }
     for (const id of ids) {
         const r = rules[id];
         if (r.parent && !rules[r.parent]?.pack) throw Error('Missing pack for ' + r.label);
@@ -64,14 +90,16 @@ export function readGraph(data, openings, layout = {}) {
             if (!Object.hasOwn(rules, ref.id) || (ref.field && !rules[ref.id].fields?.some(f => f.id === ref.field))) throw Error('Missing source for ' + r.label);
         }
         if (r.parent) continue;
+        if (!required.has(id) && !r.opening && !layout.cards?.['id:' + id]?.placed &&
+            (layout.manual || !(r.pack || r.moment || r.fields?.length))) continue;
         const children = r.pack ? ids.filter(k => rules[k].parent === id) : [];
-        const base = layout.cards?.['id:' + id] ?? { x: 90, y, placed: true };
+        const base = layout.cards?.['id:' + id] ?? { x: 96, y, placed: true };
         cards['id:' + id] = structuredClone(base);
         children.forEach((k, i) => {
-            cards['id:' + k] = structuredClone(layout.cards?.['id:' + k] ?? { x: base.x, y: base.y + 92 + i * 114, placed: true });
+            cards['id:' + k] = structuredClone(layout.cards?.['id:' + k] ?? { x: base.x, y: base.y + 84 + i * 84, placed: true });
         });
-        if (r.pack && !layout.frames?.[id]) r.frame.h = Math.max(174, 76 + children.length * 114);
-        y = Math.max(y, base.y + (r.frame?.h ?? 74) + 82);
+        if (r.pack && !layout.frames?.[id]) r.frame.h = Math.max(180, 84 + children.length * 84);
+        y = Math.max(y, base.y + (r.frame?.h ?? 60) + 48);
     }
     return { rules, cards, taken };
 }

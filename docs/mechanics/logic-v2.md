@@ -1,6 +1,14 @@
 # Logic V2 runtime
 
-This is the opt-in format for the engine on this branch. See the [design](../design/logic-v2.md) for the authoring decisions. Choose **Logic V2** in the open book’s menu for the V2 graph. The original Hero canvas edits legacy pieces. Keep the two formats separate on each entry. No migration runs on load.
+Hero opens on the Logic V2 canvas. See the [design](../design/logic-v2.md) for the authoring decisions. Legacy pieces stay separate. No migration runs on load.
+
+## Setting up the canvas
+
+A plain book starts empty on the canvas. Drag a drawer dot onto the grid or tap the dot to place an entry. Placement lives in the editor settings. The entry can still activate in SillyTavern when it's off the canvas.
+
+Use **Take off canvas** for an unconnected card. To clean up a saved layout from 0.50.0 or 0.50.1, open the menu and choose **Take unconnected entries off canvas**. Undo restores those positions. Linked cards and pack members stay visible.
+
+Select entries in the drawer or Shift-click cards and tap **Pack** to wrap them. With no selection, tap **Pack** and then tap empty space, tap an entry or draw a rectangle. The rectangle picks ordinary entries by their centres. Drop a selection into an existing pack to add the group in one step. Packs and Moments can't be members, and entries with aliases must stay outside packs.
 
 ## Try Search
 

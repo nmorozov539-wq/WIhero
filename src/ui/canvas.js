@@ -240,6 +240,11 @@ export function mountCanvas(vp, d) {
         const v = camera();
         if (!v) return;
         world.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.scale})`;
+        if (d.grid) {
+            const step = G * v.scale * (v.scale < .5 ? 4 : v.scale < .85 ? 2 : 1);
+            vp.style.backgroundSize = step + 'px ' + step + 'px';
+            vp.style.backgroundPosition = (v.tx - step/2) + 'px ' + (v.ty - step/2) + 'px';
+        }
         zl.textContent = `${Math.round(v.scale * 100)}%`;
     }
 

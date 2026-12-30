@@ -91,7 +91,7 @@ ok('the Greetings drawer starts closed; Rename stores a settings nickname only')
 // Placing Alt 1 from its row dot puts that one card on the canvas, with the nickname and canonical secondary.
 await $('.prow.greet[data-key="greet:Seraphina.png:1"] .dotc').click();
 await page.waitForFunction(() => document.getElementById('wihero-editor').shadowRoot.querySelectorAll('.vp .card.greet').length === 1, null, { timeout: 30000 });
-const renamed = (await cards()).find(c => c.id.endsWith(':1'));
+const renamed = (await cards())[0];
 assert.equal(renamed.title, 'The market');
 assert.match(renamed.detail, /Alt 1/, 'the alternate stays visible');
 ok('a greeting card appears only when placed, with its nickname and Alt 1 secondary');
@@ -103,7 +103,7 @@ await $('.nickin').waitFor({ timeout: 30000 });
 assert.equal(await $('.nickin').inputValue(), 'The market', 'prefilled with the current nickname');
 await $('.greetrow button:has-text("Clear")').click();
 await page.waitForFunction(() => document.getElementById('wihero-editor').shadowRoot.querySelector('.prow.greet[data-key="greet:Seraphina.png:1"] b')?.textContent === 'Alt 1', null, { timeout: 30000 });
-assert.equal((await cards()).find(c => c.id.endsWith(':1')).title, 'Alt 1');
+assert.equal((await cards())[0].title, 'Alt 1');
 assert.deepEqual(await settingsNames(), {});
 ok('Clear removes the nickname and restores Alt 1');
 
@@ -112,6 +112,10 @@ await $('.phdr:has-text("Greetings")').click();
 assert.equal(await $('.prow.greet').count(), 0, 'collapsing hides the greeting rows');
 assert.equal((await cards()).length, 1, 'collapsing does not silently remove a placed card');
 ok('collapsing replaces the old Hide action without changing placed cards');
+
+await $('.card.greet').click();
+await $('#sheet [data-action=takeoff]').click();
+assert.equal((await cards()).length, 0, 'take off removes the greeting from the layout');
 
 // Several linked characters: the drawer itself asks for a source, and a manual choice expands it immediately.
 await page.evaluate(({ book, longBob }) => {
@@ -143,7 +147,7 @@ assert.equal((await cards()).length, 0, 'switching sources does not carry Seraph
 
 await $('.panel .phead input').fill('not-a-greeting');
 assert.equal(await $('.greethead').count(), 1, 'search never hides the source selector');
-assert.equal(await $('.greetempty').textContent(), 'No matching greetings');
+assert.equal(await $('.prow.greet').count(), 2, 'entry search leaves both greetings available');
 await $('.panel .phead input').fill('');
 ok('multiple links use the drawer picker, expand after choice, and survive an empty search');
 await page.screenshot({ path: '/tmp/st-wihero-greetings-desktop.png', fullPage: true });

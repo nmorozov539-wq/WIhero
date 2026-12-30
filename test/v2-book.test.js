@@ -85,3 +85,24 @@ test('native controls, functional switches and tracker edits survive reopening a
     assert.equal(reopened.begin.off, true);
     assert.equal(reopened.report.fields[0].id, reopened.success.when[0][0].field);
 });
+
+test('fresh lore stays in the drawer, saved positions and connected cards survive', () => {
+    const data = { entries: [0,1,2,3].map(uid => ({uid,content:'plain',comment:'note '+uid, key:[]})) };
+    assert.deepEqual(readGraph(data, []).cards, {});
+    data.entries[0].extensions = {wihero:{id:'a', logic:{}}};
+    data.entries[1].extensions = {wihero:{id:'b', logic:{when:[{id:'a',state:'open'}]}}};
+    const layout = {cards:{'id:native2-1':{x:312,y:120,placed:true}}};
+    const {cards} = readGraph(data, [], layout);
+    assert.deepEqual(Object.keys(cards).sort(), ['id:a','id:b','id:native2-1']);
+    assert.deepEqual(cards['id:native2-1'], layout.cards['id:native2-1']);
+    assert.deepEqual(readGraph(data, [], {cards}).cards, cards);
+});
+
+test('removing the first greeting leaves the second at its saved spot after reopening', () => {
+    const catalogueItems = catalogue([{name:'Riv',avatar:'R.png',first_mes:'Hello',data:{alternate_greetings:['Hi']}}]);
+    const ref = catalogueItems[1].ref;
+    const layout = {manual:true,openings:[ref],openingIds:['opening2'],cards:{'id:opening2':{x:240,y:120,placed:true}}};
+    const {rules,cards} = readGraph({entries:{}}, catalogueItems, layout);
+    assert.deepEqual(rules.opening2.opening.ref,ref);
+    assert.deepEqual(cards,layout.cards);
+});

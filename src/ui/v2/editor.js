@@ -2,10 +2,11 @@ import { stateForScan } from '../../engine/turn.js';
 import { createLinkEngine } from '../../link-engine/index.js';
 import { mountPieceBar, disposePieceBar, BAR } from '../piecebar.js';
 import { mountCanvas } from '../canvas.js';
-import { canvasBook, LR, CW, CH } from '../canvas-graph.js';
+import { canvasBook, LR, CW, CH, snap } from '../canvas-graph.js';
 import { swEl } from '../dom.js';
 import { editParam, paramRow } from '../entry-page.js';
-import { catalogue, readGraph, stageGraph, freshId } from './book.js';
+import { batchOffset, nearby, overlaps, cardBox, envelope, wrap, shift, fitPack } from './placement.js';
+import { connected, catalogue, readGraph, stageGraph, freshId } from './book.js';
 import { PARAMS, STRATEGY_NAME, paramChanged, paramText, paramValue, setParam, strategyOf } from '../data.js';
 import { openBuilder } from '../tracker-ui.js';
 import { ensureManifest, writeConfig } from '../../book.js';
@@ -15,7 +16,7 @@ import { buildModel, rawConfig } from '../../engine/model.js';
 const pieces = ['opens', 'closes', 'pack', 'moment', 'tracker'].map(k => BAR.find(p => p.k === k));
 const ports = { gin: 'left', cin: 'left', gout: 'right', cout: 'right' };
 
-export function mountGraph(root, { book, library, history, prefs, template, saveSettings, ctx, active, greetingFp, layer, changed, undo, noteTab, greetings, explaining, wheel }) {
+export function mountGraph(root, { book, library, history, prefs, template, saveSettings, ctx, active, greetingFp, layer, changed, undo, noteTab, greetings, drawerSelection, explaining, wheel }) {
     const $ = s => root.querySelector(s);
     const main = root;
     main.toggleAttribute('data-touch', navigator.maxTouchPoints > 0);
@@ -25,7 +26,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     const data = library.peek(book);
     let version = library.bookVersion(book);
     let { rules, taken, cards } = readGraph(data, openings, prefs().v2);
-    let ids = Object.keys(rules);
+    let ids = [];
     const names = Object.create(null);
     const byUid = new Map();
     function greetingTitle(r) {
@@ -40,7 +41,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
     }
     const memory = { placed: true, cards, camera: prefs().v2Camera ?? { x: 12, y: 20, zoom: Math.min(1, main.clientWidth / 360) } };
-    const stale = () => data !== library.peek(book) || version !== library.bookVersion(book);
+    let savedLayout = prefs().v2;
+    const stale = () => data !== library.peek(book) || version !== library.bookVersion(book) || savedLayout !== prefs().v2;
     function entries(next) {
         const draft = stageGraph(data, rules, structuredClone(next), template, true);
         return Object.values(draft.entries).map(e => ({ ...e, world: book }));
@@ -93,7 +95,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     let armed, source, selected, folded = false;
     for (const c of Object.values(memory.cards)) c.ports = { ...ports };
     const canvas = mountCanvas(vp, {
-        dir: LR,
+        dir: LR, grid: true,
         book: () => ({ m: graph, memory }), save() { prefs().v2Camera = memory.camera; saveSettings(); }, explaining, wheel,
         open: k => inspect(key(k)), tapEmpty: home, holdEmpty: home, undo, toast() {},
         tapTarget(hit, point) {
@@ -123,9 +125,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         },
     });
     function draw() {
-        ids = Object.keys(rules);
+        ids = Object.keys(rules).filter(id => pos(id)?.placed);
         byUid.clear();
-        for (const id of ids) {
+        for (const id of Object.keys(rules)) {
             const r = rules[id];
             if (r.uid != null) byUid.set(String(r.uid), id);
             names[id] = r.opening ? greetingTitle(r) : r.pack ? r.frame.name : r.label;
@@ -134,7 +136,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         for (const node of graph.E) {
             const r = rules[key(node.id)];
             if (r.moment) node.moment = { phrases: r.entry.keys, by: r.by };
-            if (r.opening) Object.assign(node, { greeting: r.opening, text: r.opening.text });
+            if (r.opening) Object.assign(node, { greeting: { ...r.opening, canonical: r.opening.label, nickname: names[key(node.id)] !== r.opening.label }, text: r.opening.text });
         }
         canvas.render();
         const empty = vp.querySelector('.cv-empty p');
@@ -144,6 +146,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     function highlight() {
         for (const card of vp.querySelectorAll('.card')) {
             const id = key(card.dataset.id);
+            if (ordinary(id)) card.dataset.strategy = strategyOf(rules[id].entry);
             card.toggleAttribute('data-current', !!target && id === target);
             card.toggleAttribute('data-pick', !!selected && id !== source && !rules[id].opening);
             card.classList.toggle('unfolded', id === source && !selected);
@@ -251,21 +254,23 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         const config = prefs();
         const layout = {
+            manual: true,
+            openingIds: Object.entries(next).filter(([,r]) => r.opening).map(([id]) => id),
             cards: structuredClone(memory.cards),
             frames: Object.fromEntries(Object.entries(next).filter(([,r]) => r.pack).map(([id,r]) => [id, { w:r.frame.w, h:r.frame.h }])),
             openings: Object.values(next).filter(r => r.opening).map(r => r.opening.ref),
         };
         try {
-            const candidate = stageGraph(data, rules, next, template);
+            const candidate = next === rules && !configure ? null : stageGraph(data, rules, next, template);
             configure?.(candidate);
-            const changed = JSON.stringify(candidate) !== JSON.stringify(data);
+            const changed = candidate && JSON.stringify(candidate) !== JSON.stringify(data);
             history.touch(book);
             if (changed) {
                 const result = library.change(book, d => { Object.assign(d, candidate); return true; }, { quiet: true });
                 if (!result) throw Error('Book no longer loaded');
                 version = library.bookVersion(book);
             }
-            config.v2 = layout;
+            savedLayout = config.v2 = layout;
             saveSettings();
             history.touch(book);
         } catch (e) {
@@ -353,6 +358,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         const owned = section('when') + section('until') +
             (fields ? '<div class="sec"><div class="sechead">Tracker fields</div>' + fields + '</div>' : '');
+        const removeCard = button('takeoff', ic('x') + 'Take off canvas', 'sub');
         const affects = outgoing.length ? '<details' + (expanded ? ' open' : '') + '><summary>Affects (' +
             outgoing.length + ')</summary>' + outgoing.join('') + '</details>' : '';
         if (r.opening) {
@@ -362,7 +368,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
                     '<p class="note">' + esc(g.text) + '</p>') +
                 button('repick', ic('chat') + 'Change greeting', 'sub') +
                 '<div class="sec"><div class="sechead">Opens</div>' +
-                (outgoing.join('') || '<small>No connections yet</small>') + '</div>', 'when', false);
+                (outgoing.join('') || '<small>No connections yet</small>') + '</div>' + removeCard, 'when', false);
             sheet.scrollTop = inspectorScroll;
             return;
         }
@@ -374,7 +380,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
                 r.entry.keys.map(k => '<span>' + esc(k) + '</span>').join('') + '</div></div>' : '') +
             owned + '<div class="row sources">' + button('source/when', '+ Opens when') + button('source/until', '+ Closes when') + '</div>' +
             membership(id) + affects + (r.pack || r.moment ? button('timer', 'Delay · ' + (r.delay ? delayLabel(r.delay) : 'None'), 'cond params') : button('params', '<span>Parameters</span><small>' + esc(summary || 'Sticky, delay…') + '</small>' +
-            ic('right', 's'), 'cond params')), r.pack ? 'pack' : 'when', false);
+            ic('right', 's'), 'cond params')) + removeCard, r.pack ? 'pack' : 'when', false);
         sheet.querySelector('.activation').append(swEl(!r.off, on => {
             rememberInspector();
             const next = structuredClone(rules);
@@ -397,9 +403,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     }
     function directory() {
         home();
-        const settings = ids.some(k => rules[k].fields?.length) ? row('syntax', 'gear', 'Tracker syntax and instructions') : '';
+        const settings = Object.keys(rules).some(k => rules[k].fields?.length) ? row('syntax', 'gear', 'Tracker syntax and instructions') : '';
         show('directory', esc(book), settings + '<input id="filter" placeholder="Find a card" aria-label="Find a card">' +
-            ids.map(k => row('find/' + k, rules[k].opening ? 'chat' : rules[k].moment ? 'spark' : rules[k].pack ? 'tag' : 'entry', esc(names[k]))).join(''), 'when', false);
+            Object.keys(rules).map(k => row('find/' + k, rules[k].opening ? 'chat' : rules[k].moment ? 'spark' : rules[k].pack ? 'tag' : 'entry', esc(names[k]))).join(''), 'when', false);
         $('#filter').oninput = e => {
             for (const b of sheet.querySelectorAll('[data-action^="find/"]')) b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase());
         };
@@ -588,8 +594,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         switch (cmd) {
             case 'home': return home();
             case 'find':
-                canvas.centerOn('id:' + v, false);
-                return inspect(v);
+                return place('id:' + v, null, true);
+            case 'takeoff': return takeOff([target]);
             case 'syntax': return syntaxSettings();
             case 'source': return pickSource(v);
             case 'link': {
@@ -666,8 +672,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const next = structuredClone(rules);
         const id = freshId(taken, 'entry');
         const cards = structuredClone(memory.cards);
-        const y = ids.reduce((bottom, k) => Math.max(bottom, pos(k).y + (rules[k].frame?.h ?? CH) + 82), 16);
-        memory.cards['id:' + id] = { x: 90, y, placed: true, ports: { ...ports } };
+        const spot = nearby(viewCenter(), p => !blockedFrame(cardBox(p)));
+        if (!spot) return layer.toast('Make room for this entry.');
+        memory.cards['id:' + id] = { ...spot, placed: true, ports: { ...ports } };
         next[id] = { label, entry: { keys: [], text: '' } };
         save(next, cards);
         if (!rules[id]) return;
@@ -790,12 +797,16 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         homeRow = rows(rules[id][mode]).length;
         condition();
     }
-    function arm(piece) {
+    function arm(piece, dragging = false) {
+        if (piece === 'pack' && !dragging) {
+            const keys = drawerSelection() ?? canvas.picked();
+            if (keys.length) return packSelection(keys);
+        }
         home();
         armed = piece;
         bar();
         if (eventPiece(piece)) return banner('Tap empty space or a card to connect the ' + piece + '.');
-        banner(piece === 'pack' ? 'Tap empty space or an entry to start a pack.' : piece === 'tracker' ? 'Choose an entry to open in Trackers mode.' : 'Choose a source, then a state or tracker.');
+        banner(piece === 'pack' ? 'Tap to place a pack or drag a box around entries.' : piece === 'tracker' ? 'Choose an entry to open in Trackers mode.' : 'Choose a source, then a state or tracker.');
     }
     bar();
     const strip = $('.pchips');
@@ -874,7 +885,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         e.stopPropagation();
         if (!drag.moving) {
             if (drag.startY - e.clientY < 9) return;
-            arm(drag.piece);
+            arm(drag.piece, true);
             drag.moving = true;
             lastTime = performance.now();
             frame = requestAnimationFrame(autoPan);
@@ -1131,7 +1142,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const label = $('#moment-name').value.trim();
         const keys = [...new Set($('#phrases').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean))];
         if (!label || !keys.length) return warn('Add a name and at least one phrase.');
-        if (ids.some(id => id !== target && names[id].toLowerCase() === label.toLowerCase())) return warn('That name is taken.');
+        if (Object.keys(rules).some(id => id !== target && names[id].toLowerCase() === label.toLowerCase())) return warn('That name is taken.');
         const prior = target ? rules[target] : null;
         const item = { ...prior, moment: true, label, entry: { ...prior?.entry, keys, text: '' } };
         if ($('#speaker').value === 'any') delete item.by;
@@ -1166,7 +1177,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         const { point, receiver } = pendingEvent;
         const start = receiver ? { x: pos(receiver).x - CW - 84, y: pos(receiver).y } : point;
-        const spot = nearby(start, p => !ids.some(k => overlaps(cardBox(p), rules[k].pack ? bounds(k) : cardBox(pos(k)))));
+        const spot = nearby(start, p => !blockedFrame(cardBox(p)));
         if (!spot) return warn('No space here. Try a clearer part of the canvas.');
         const id = freshId(taken, item.moment ? 'moment' : 'opening');
         const cards = structuredClone(memory.cards);
@@ -1195,10 +1206,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     const inside = (p, r) => p.x + CW / 2 >= r.x && p.x + CW / 2 <= r.x + r.w &&
         p.y + CH / 2 >= r.y && p.y + CH / 2 <= r.y + r.h;
     const packAt = p => packs().find(id => inside(p, zone(bounds(id))));
-    const cardBox = p => ({ x: p.x, y: p.y, w: CW, h: CH });
-    const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-    function blockedFrame(r, id, joining) {
-        return ids.some(k => k !== id && k !== joining && (!id || rules[k].parent !== id) &&
+    function blockedFrame(r, id, joining = []) {
+        return ids.some(k => k !== id && !joining.includes(k) && (!id || rules[k].parent !== id) &&
             (rules[k].pack ? overlaps(r, bounds(k)) : overlaps(r, cardBox(pos(k)))));
     }
     function drawPacks() {
@@ -1239,26 +1248,31 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             '<small>Members wait with the pack and close when it closes. Each keeps its own gates and switch.</small></div>';
     }
     function pickMember() {
-        const list = ids.filter(k => ordinary(k) && !rules[k].aliases && rules[k].parent !== target);
+        const list = Object.keys(rules).filter(k => ordinary(k) && !rules[k].aliases && rules[k].parent !== target);
         show('members', 'Add to ' + esc(names[target]), list.map(k => button('join/' + k,
             '<span>' + esc(names[k]) + (rules[k].parent ? '<small>Move from ' + esc(names[rules[k].parent]) + '</small>' : '') +
             '</span>' + ic('plus'), 'cond')).join('') || '<small>All entries belong to this pack.</small>', 'pack');
     }
     let pendingPack;
-    function newPack(point, member) {
-        home();
+    const eligible = id => ordinary(id) && !rules[id].aliases;
+    function packSelection(keys) {
+        const batch = keys.map(resolve).filter(id => id && eligible(id));
+        if (!batch.length) return layer.toast('Select ordinary entries without aliases.');
+        newPack(viewCenter(), null, batch);
+    }
+    function newPack(point, member, batch, area) {
         if (!point) return;
-        if (member && (!ordinary(member) || rules[member].aliases)) {
-            arm('pack');
-            return banner('Choose an ordinary entry or empty space.');
-        }
-        pendingPack = { point, member };
+        if (member && !eligible(member)) return banner('Choose an ordinary entry or empty space.');
+        home();
+        const picked = (batch ? [] : drawerSelection() ?? canvas.picked()).map(resolve).filter(Boolean);
+        const group = batch ?? (member && !picked.includes(member) ? [member] : picked.filter(eligible));
+        pendingPack = { point, group, area };
         namePack();
     }
     function namePack(id) {
-        const member = id ? null : pendingPack.member;
-        show('name', id ? 'Rename pack' : 'New pack', '<label>Pack name<input id="pack-name" maxlength="48" placeholder="Search"></label>' +
-            (member ? '<small>Include ' + esc(names[member]) + (rules[member].parent ? ' from ' + esc(names[rules[member].parent]) : '') + '</small>' : '') +
+        const group = id ? [] : pendingPack.group;
+        show('name', id ? 'Rename pack' : 'New pack', '<label>Pack name<input id="pack-name" maxlength="48" placeholder="Name"></label>' +
+            (group.length ? '<small>Include ' + esc(group.map(k => names[k]).join(', ')) + '</small>' : '') +
             '<div class="notice" role="alert"></div><div class="row actions">' +
             button('packname', id ? 'Save name' : 'Create pack', 'commit') + '</div>', 'pack', !!id);
         const input = $('#pack-name');
@@ -1270,50 +1284,49 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     function commitName(next) {
         const name = $('#pack-name').value.trim();
         if (!name) return warn('Enter a pack name.');
-        if (ids.some(id => id !== target && names[id].toLowerCase() === name.toLowerCase())) return warn('That name is taken.');
+        if (Object.keys(rules).some(id => id !== target && names[id].toLowerCase() === name.toLowerCase())) return warn('That name is taken.');
         if (target) {
             next[target].label = name;
             next[target].frame.name = name;
             returnTo = target;
             return save(next);
         }
-        const { point, member } = pendingPack;
-        const frame = { name, w: 228, h: member ? 168 : 144 };
-        const start = member ? { x: pos(member).x - 24, y: pos(member).y - 84 } : { x: point.x - titleInset(frame.w), y: point.y };
-        // Search outwards from the drop instead of silently enclosing unrelated cards.
-        const spot = nearby(start, p => !blockedFrame({ ...frame, ...p }, null, member));
-        if (!spot) return warn('No space here. Try a clearer part of the canvas.');
+        const { point, group, area } = pendingPack;
+        const placed = group.filter(k => pos(k));
+        const start = placed.length ? wrap(placed.map(k => cardBox(pos(k)))) :
+            { x: point.x - 24, y: point.y, w: 216, h: 144 };
+        const frame = area ? envelope([area, start]) : start;
+        const positions = new Map(placed.map(k => [k, pos(k)]));
+        const unplaced = group.filter(k => !positions.has(k));
+        unplaced.forEach((k,i) => positions.set(k, shift(batchOffset(i, unplaced.length),
+            frame.x + 24, frame.y + (placed.length ? frame.h : 84))));
+        if (group.length) Object.assign(frame, envelope([frame, wrap([...positions.values()].map(cardBox))]));
+        const spot = nearby(frame, p => !blockedFrame(p, null, group));
+        if (!spot) return warn('Make room around the selected entries.');
         const cards = structuredClone(memory.cards);
         const id = freshId(taken, 'pack');
-        memory.cards['id:' + id] = { ...spot, x: spot.x + titleInset(frame.w), placed: true, ports: { ...ports } };
-        next[id] = { pack: true, frame };
-        if (member) {
-            next[member].parent = id;
-            Object.assign(pos(member), { x: spot.x + 24, y: spot.y + 84 });
+        memory.cards['id:' + id] = placedCard({ x: spot.x + titleInset(frame.w), y: spot.y });
+        next[id] = { pack: true, label: name, frame: { name, w: frame.w, h: frame.h } };
+        for (const [k,p] of positions) {
+            memory.cards['id:' + k] = placedCard(shift(p, spot.x - frame.x, spot.y - frame.y));
+            next[k].parent = id;
         }
-        save(next, cards);
+        canvas.setPicked(new Set(), true);
+        if (!saveMembership(next, cards)) return;
         if (!rules[id]) return;
         canvas.centerOn('id:' + id, false);
         inspect(id);
     }
-    function nearby(start, free) {
-        if (free(start)) return start;
-        for (let radius = 1; radius <= 40; radius++) {
-            for (let j = 0; j <= 2 * radius; j++) {
-                const i = j % 2 ? -(j + 1) / 2 : j / 2;
-                for (const [dx, dy] of [[i, radius], [i, -radius], [radius, i], [-radius, i]]) {
-                    const p = { x: start.x + dx * 24, y: start.y + dy * 24 };
-                    if (free(p)) return p;
-                }
-            }
-        }
+    const placedCard = p => ({ x: p.x, y: p.y, placed: true, ports: { ...ports } });
+    function viewCenter() {
+        const rect = vp.getBoundingClientRect();
+        return canvas.pointAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
     }
     function placeMember(id, parent) {
         const cards = structuredClone(memory.cards);
-        const before = rules[id].parent;
-        const r = bounds(parent || before);
-        Object.assign(pos(id), { x: r.x + (parent ? 24 : r.w + 24), y: r.y + 84 });
-        returnTo = parent || before;
+        const r = bounds(parent || rules[id].parent);
+        memory.cards['id:' + id] = placedCard({ x: r.x + (parent ? 24 : r.w + 24), y: r.y + 84 });
+        returnTo = parent || rules[id].parent;
         finishMove(id, cards, parent);
     }
     function rejectMove(cards, text) {
@@ -1323,60 +1336,100 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         banner(text);
         hint.querySelector('button').textContent = 'OK';
     }
-    function finishMove(id, cards, parent) {
-        if (parent && rules[id].aliases) return rejectMove(cards, 'An entry with aliases must stay outside packs.');
-        const next = structuredClone(rules);
+    function saveMembership(next, cards) {
+        const problem = buildModel(entries(next), openingOptions).issues.find(i => !i.warning);
+        if (problem) return rejectMove(cards, problem.message.replaceAll(book + '/', '').replace(/([\w.:-]+)/g, (_, k) => names[k] || k));
+        return save(next, cards);
+    }
+    const preview = document.createElement('div');
+    function outline(r, cls = 'drop-outline') {
+        const node = document.createElement('div');
+        node.className = cls;
+        Object.assign(node.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+        preview.append(node);
+    }
+    function packPlan(parent, group) {
+        const others = members(parent).filter(k => !group.includes(k)).map(k => cardBox(pos(k)));
+        return fitPack(bounds(parent), group.map(k => cardBox(pos(k))), others, box => blockedFrame(box, parent, group));
+    }
+    function freeDrop(id, group) {
         const at = pos(id);
+        const fixed = ids.filter(k => !group.includes(k)).map(k => rules[k].pack ? bounds(k) : cardBox(pos(k)));
+        const spot = nearby(at, p => group.every(k => {
+            const b = cardBox(shift(pos(k), p.x - at.x, p.y - at.y));
+            return !fixed.some(other => overlaps(b, other));
+        }));
+        return spot && { dx: spot.x - at.x, dy: spot.y - at.y };
+    }
+    function finishMove(id, cards, parent, group = [id]) {
+        const next = { ...rules };
         if (rules[id].pack) {
             if (blockedFrame(bounds(id), id)) return rejectMove(cards, 'Move the pack clear of other cards.');
         } else if (parent) {
+            if (!group.every(eligible)) return rejectMove(cards, 'Only ordinary entries without aliases can join a pack.');
             const r = bounds(parent);
-            const others = members(parent).filter(k => k !== id);
-            const size = p => ({ w: Math.max(r.w, p.x - r.x + CW + 24), h: Math.max(r.h, p.y - r.y + CH + 24) });
-            const spot = nearby({ x: Math.max(at.x, r.x + 24), y: Math.max(at.y, r.y + 84) }, p =>
-                p.x >= r.x + 24 && p.y >= r.y + 84 &&
-                !others.some(k => Math.abs(pos(k).x - p.x) < CW + 18 && Math.abs(pos(k).y - p.y) < CH + 18) &&
-                !blockedFrame({ ...r, ...size(p) }, parent, id));
-            if (!spot) return rejectMove(cards, 'Make room around the pack before adding this entry.');
-            Object.assign(at, spot);
-            Object.assign(next[parent].frame, size(spot));
-            next[id].parent = parent;
-            if (rules[id].parent !== parent) {
-                const problem = buildModel(entries(next), openingOptions).issues.find(i => !i.warning);
-                if (problem) return rejectMove(cards, problem.message.replaceAll(book + '/', '').replace(/([\w.:-]+)/g, (_, k) => names[k] || k));
+            const plan = packPlan(parent, group);
+            if (!plan) return rejectMove(cards, 'Make room around the pack before adding these entries.');
+            for (const k of group) {
+                Object.assign(pos(k), shift(pos(k), plan.dx, plan.dy));
+                next[k] = { ...rules[k], parent };
             }
+            next[parent] = { ...rules[parent], frame: { ...rules[parent].frame, w: plan.w, h: plan.h } };
+            pos(parent).x = r.x + titleInset(plan.w);
         } else {
-            delete next[id].parent;
-            const spot = nearby(at, p => !ids.some(k => k !== id &&
-                overlaps(cardBox(p), rules[k].pack ? bounds(k) : cardBox(pos(k)))));
-            if (!spot) return rejectMove(cards, 'No room for this entry here.');
-            Object.assign(at, spot);
+            const plan = freeDrop(id, group);
+            if (!plan) return rejectMove(cards, 'No room for these entries here.');
+            const { dx, dy } = plan;
+            for (const k of group) {
+                next[k] = { ...rules[k] };
+                delete next[k].parent;
+                Object.assign(pos(k), shift(pos(k), dx, dy));
+            }
         }
-        if (parent && !rules[id].pack) pos(parent).x = bounds(parent).x + titleInset(next[parent].frame.w);
-        save(next, cards);
+        if (group.some(k => rules[k].parent !== next[k].parent)) return saveMembership(next, cards);
+        return save(parent ? next : rules, cards);
     }
 
     let movingCard, sizing;
     function startMove(card, pointer) {
         const id = key(card.dataset.id);
-        movingCard = { id, pointer, cards: structuredClone(memory.cards) };
+        const picked = canvas.picked().map(key);
+        const group = picked.includes(id) && !rules[id].pack ? picked.filter(k => pos(k) && !rules[k].pack) : [id];
+        movingCard = { id, group, pointer, cards: structuredClone(memory.cards) };
+        if (picked.includes(id)) canvas.setPicked(new Set(group.map(k => 'id:' + k)), true);
         if (rules[id].pack) canvas.setPicked(new Set([id, ...members(id)].map(k => 'id:' + k)), true);
     }
     vp.addEventListener('pointermove', e => {
         if (movingCard?.pointer !== e.pointerId || rules[movingCard.id].pack) return;
-        const over = ordinary(movingCard.id) && packAt(pos(movingCard.id));
-        for (const id of packs()) bodyOf(id)?.classList.toggle('receiving', over === id);
+        movingCard.paint ??= requestAnimationFrame(() => {
+            const { id, group } = movingCard;
+            movingCard.paint = null;
+            const over = ordinary(id) && packAt(pos(id));
+            for (const k of packs()) bodyOf(k)?.classList.toggle('receiving', over === k);
+            preview.replaceChildren();
+            if (over && group.every(eligible)) {
+                const plan = packPlan(over, group);
+                if (plan) outline(zone({ ...bounds(over), w: plan.w, h: plan.h }), 'pack-preview');
+                if (plan && (plan.dx || plan.dy)) for (const k of group) outline(shift(cardBox(pos(k)), plan.dx, plan.dy));
+            } else if (!over) {
+                const plan = freeDrop(id, group);
+                if (plan && (plan.dx || plan.dy)) for (const k of group) outline(shift(cardBox(pos(k)), plan.dx, plan.dy));
+            }
+            if (preview.childElementCount && !preview.isConnected) world.append(preview);
+        });
     });
     for (const type of ['pointerup', 'pointercancel']) vp.addEventListener(type, e => {
         if (movingCard?.pointer !== e.pointerId) return;
-        const { id, cards } = movingCard;
+        const { id, group, cards, paint } = movingCard;
+        cancelAnimationFrame(paint);
+        preview.remove();
         movingCard = null;
         canvas.setPicked(new Set(), true);
         const start = cards['id:' + id];
         for (const body of world.querySelectorAll('.receiving')) body.classList.remove('receiving');
         if (pos(id).x === start.x && pos(id).y === start.y) return;
         if (type === 'pointercancel') { memory.cards = cards; draw(); return; }
-        finishMove(id, cards, ordinary(id) && packAt(pos(id)));
+        finishMove(id, cards, ordinary(id) && packAt(pos(id)), group);
     });
     vp.addEventListener('pointerdown', e => {
         const grip = e.target.closest('.pack-size');
@@ -1392,8 +1445,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const { id, x, y, frame } = sizing;
         const scale = canvas.camera.scale;
         const list = members(id);
-        const w = Math.max(216, Math.round(frame.w + (e.clientX - x) / scale), ...list.map(k => pos(k).x - frame.x + CW + 24));
-        const h = Math.max(132, Math.round(frame.h + (e.clientY - y) / scale), ...list.map(k => pos(k).y - frame.y + CH + 24));
+        const w = Math.max(216, snap(frame.w + (e.clientX - x) / scale), ...list.map(k => pos(k).x - frame.x + CW + 24));
+        const h = Math.max(132, snap(frame.h + (e.clientY - y) / scale), ...list.map(k => pos(k).y - frame.y + CH + 24));
         sizing.blocked = blockedFrame({ ...frame, w, h }, id);
         bodyOf(id).classList.toggle('blocked-size', sizing.blocked);
         if (sizing.blocked) return;
@@ -1435,9 +1488,18 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     }
     vp.addEventListener('pointerdown', e => {
         if (!e.isTrusted) return;
+        if (e.button === 2) { e.stopImmediatePropagation(); return; }
         clearHold();
         const card = e.target.closest('.card');
         if (!card || !e.isPrimary || e.button || armed || !sheet.hidden) return;
+        if (e.pointerType === 'mouse' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+            e.stopImmediatePropagation();
+            const selected = new Set(canvas.picked());
+            const k = card.dataset.id;
+            if (selected.has(k)) selected.delete(k); else selected.add(k);
+            canvas.setPicked(selected, true);
+            return;
+        }
         if (e.pointerType === 'mouse') {
             startMove(card, e.pointerId);
             // Expose the whole card as the native grip for this press only.
@@ -1475,7 +1537,74 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         clearHold();
     }, true);
-    vp.addEventListener('contextmenu', e => e.preventDefault());
+    vp.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        const card = e.target.closest('.card');
+        if (!card || !sheet.hidden || armed || explaining()) return;
+        const id = key(card.dataset.id);
+        const picked = canvas.picked().map(key);
+        const group = picked.includes(id) ? picked : [id];
+        layer.sheet(group.length > 1 ? group.length + ' selected' : names[id], sh => {
+            sh.append(layer.opt('Take off canvas', () => { layer.close(); takeOff(group); }, { icon: 'x' }));
+        });
+    });
+    function takeOff(group) {
+        const required = connected(rules);
+        const removable = group.filter(k => pos(k) && !required.has(k));
+        if (!group.length) return layer.toast('No entries to take off.');
+        if (!removable.length) return layer.toast('Remove links or pack membership first.');
+        home();
+        const old = structuredClone(memory.cards);
+        const next = removable.some(k => rules[k].opening) ? { ...rules } : rules;
+        for (const k of removable) {
+            delete memory.cards['id:' + k];
+            if (rules[k].opening) delete next[k];
+        }
+        canvas.setPicked(new Set(), true);
+        if (save(next, old)) layer.toast(removable.length + ' taken off canvas' +
+            (group.length > removable.length ? ' · Connected cards stayed in place' : ''));
+    }
+    function shortcut(k) {
+        const picked = canvas.picked();
+        if (k === 'Delete' && (page === 'inspect' || (page === 'home' && picked.length))) {
+            takeOff(page === 'inspect' ? [target] : picked.map(key));
+        } else if (k.toLowerCase() === 'p' && picked.length && page === 'home') packSelection(picked);
+        else return false;
+        return true;
+    }
+
+    // While Pack is armed, a drag defines the body. A tap still places a pack.
+    let drawing;
+    vp.addEventListener('pointerdown', e => {
+        if (armed !== 'pack' || !e.isPrimary || e.button || e.target.closest('.canvas-tools,.histbtns,.card')) return;
+        e.stopImmediatePropagation();
+        vp.setPointerCapture(e.pointerId);
+        const box = document.createElement('div');
+        box.className = 'pack-preview';
+        world.append(box);
+        drawing = { pointer: e.pointerId, start: canvas.pointAt(e.clientX, e.clientY), box };
+    }, true);
+    vp.addEventListener('pointermove', e => {
+        if (drawing?.pointer !== e.pointerId) return;
+        const p = canvas.pointAt(e.clientX, e.clientY);
+        if (!p) return;
+        const { start, box } = drawing;
+        const x = Math.min(start.x, p.x) + CW / 2, y = snap(Math.min(start.y, p.y) + CH / 2);
+        const w = Math.abs(start.x - p.x), h = Math.abs(start.y - p.y);
+        drawing.area = w && h ? { x, y: y - CH, w, h: h + CH } : null;
+        Object.assign(box.style, { left: x+'px', top:y+'px', width:w+'px', height:h+'px' });
+    }, true);
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) vp.addEventListener(type, e => {
+        if (drawing?.pointer !== e.pointerId) return;
+        e.stopImmediatePropagation();
+        const { start, box, area } = drawing;
+        drawing = null;
+        box.remove();
+        if (type !== 'pointerup' || armed !== 'pack') return;
+        if (!area) return newPack(start);
+        const group = ids.filter(k => eligible(k) && inside(pos(k), zone(area)));
+        newPack({ x: area.x + 24, y: area.y }, null, group, area);
+    }, true);
     window.addEventListener('blur', clearHold);
 
     function resolve(k) {
@@ -1488,34 +1617,58 @@ export function mountGraph(root, { book, library, history, prefs, template, save
                 (ref.fp == null || String(ref.fp) === String(g.fp));
         });
     }
+    function placeMany(keys, at) {
+        home();
+        const group = keys.map(resolve);
+        if (!group.every(k => k && ordinary(k))) { layer.toast('Choose Logic V2 entries.'); return false; }
+        const old = structuredClone(memory.cards);
+        const moving = at ? group : group.filter(k => !pos(k));
+        if (!moving.length) {
+            if (group.length === 1) canvas.centerOn('id:' + group[0]);
+            return true;
+        }
+        const start = at ?? viewCenter();
+        const first = pos(moving[0]);
+        const keep = moving.every(k => pos(k));
+        const layout = moving.map((k,i) => keep ? shift(pos(k), start.x-first.x, start.y-first.y) :
+            shift(batchOffset(i, moving.length), start.x, start.y));
+        moving.forEach((k,i) => { memory.cards['id:' + k] = placedCard(layout[i]); });
+        const saved = finishMove(moving[0], old, at && packAt(at), moving);
+        if (saved && !at && group.length === 1) canvas.centerOn('id:' + moving[0], false);
+        return saved;
+    }
     function place(k, at, show) {
         home();
         let id = resolve(k);
         if (!id) {
             const g = greetings().find(g => g.key === k);
-            if (!g) return layer.toast('This entry does not use Logic V2.');
-            const rect = vp.getBoundingClientRect();
-            const p = canvas.pointAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
-            const spot = nearby(at ?? { x:p.x - CW/2, y:p.y - CH/2 }, point =>
-                !ids.some(k => overlaps(cardBox(point), rules[k].pack ? bounds(k) : cardBox(pos(k)))));
+            if (!g) { layer.toast('This entry does not use Logic V2.'); return false; }
+            const spot = nearby(at ?? viewCenter(), p => !blockedFrame(cardBox(p)));
             if (!spot) return layer.toast('Make room for this greeting.');
             id = freshId(taken, 'opening');
             const old = structuredClone(memory.cards);
-            memory.cards['id:' + id] = { ...spot, placed:true, ports:{ ...ports } };
+            memory.cards['id:' + id] = placedCard(spot);
             const opening = { label:g.canonical, ref:g.ref, text:g.full };
             if (!save({ ...rules, [id]: { label:g.title, opening } }, old)) return;
-        } else if (at) {
+        } else if (at || !pos(id)) {
             const old = structuredClone(memory.cards);
-            const dx = at.x - pos(id).x, dy = at.y - pos(id).y;
-            for (const child of members(id)) { pos(child).x += dx; pos(child).y += dy; }
-            Object.assign(pos(id), at);
-            finishMove(id, old, ordinary(id) && packAt(at));
+            const point = at ?? viewCenter();
+            if (pos(id)) {
+                const dx = point.x - pos(id).x, dy = point.y - pos(id).y;
+                for (const child of members(id)) { pos(child).x += dx; pos(child).y += dy; }
+            }
+            memory.cards['id:' + id] = placedCard(point);
+            if (!finishMove(id, old, ordinary(id) && at && packAt(at))) return;
         }
         if (!at) canvas.centerOn('id:' + id, false);
         if (show) inspect(id);
+        return true;
     }
     return {
-        canvas, book, stale, refreshTitles, directory, create, place, resolve, has: k => !!resolve(k),
+        canvas, book, stale, refreshTitles, directory, create, place, placeMany, packSelection, shortcut, resolve,
+        has: k => !!pos(resolve(k)),
+        remove: keys => takeOff(keys.map(resolve).filter(k => k && pos(k))),
+        clearLoose: () => takeOff(ids.filter(ordinary)),
         back() {
             if (page === 'home' && !armed) return false;
             home();
@@ -1531,6 +1684,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             redraw.disconnect();
             reposition.disconnect();
             cancelAnimationFrame(sizing?.paint);
+            cancelAnimationFrame(movingCard?.paint);
             clearHold();
             cancelAnimationFrame(frame);
             window.removeEventListener('blur', clearHold);

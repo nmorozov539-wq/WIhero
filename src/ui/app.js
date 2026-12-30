@@ -216,6 +216,9 @@ export function createApp(deps) {
             return;
         }
         if (!inside && !ctrlK) return;
+        if (S.mode === 'hero' && !typing() && !layer.isOpen() && !e.ctrlKey && !e.metaKey && !e.altKey && graph()?.shortcut(e.key)) {
+            e.preventDefault(); e.stopPropagation(); return;
+        }
         if (S.mode === 'hero' && !ctrlK && !['?', ' '].includes(e.key) && !(e.shiftKey && e.code === 'Digit0')) return;
         const took = S.mode === 'hero' ? heroKey(e) : deskN.key(e);
         if (took) { e.preventDefault(); e.stopPropagation(); }
@@ -1299,6 +1302,7 @@ export function createApp(deps) {
         sh.append(layer.opt('Patch notes', () => { layer.close(); openPatchNotes(layer); }, { icon: 'entry', val: notesVersion, explain: { key: 'menu.notes' } }));
         sh.append(el('div', 'lbl', 'Canvas'));
         if (graph()) sh.append(layer.opt('Find card', () => { layer.close(); graph().directory(); }, { icon: 'search' }));
+        if (graph()) sh.append(layer.opt('Take unconnected entries off canvas', () => { layer.close(); graph().clearLoose(); }, { icon: 'x' }));
         // A trackpad pans with two fingers when the wheel scrolls; Ctrl+wheel and a pinch zoom either way.
         if (S.desk) {
             menus().choiceRow(sh, 'Mouse wheel', [['zoom', 'Zoom', 'Node-editor style: two fingers on a trackpad zoom'], ['scroll', 'Scroll', 'For a trackpad: two fingers pan, pinch or Ctrl+wheel zooms']],

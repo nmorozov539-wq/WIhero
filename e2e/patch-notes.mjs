@@ -63,7 +63,7 @@ async function checkSheet(mode) {
 await checkSheet('Normal mode');
 
 await page.evaluate(() => { const S = wihero.app.state; S.mode = 'hero'; S.hero.book = 'WIHero-Sample'; wihero.app.refresh(); });
-await $('.vp .card').first().waitFor();
+await $('.vp').waitFor();
 await page.waitForTimeout(300);
 await checkSheet('Hero mode');
 

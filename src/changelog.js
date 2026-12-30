@@ -5,6 +5,26 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
+        version: '0.50.2',
+        date: '2026-12-30',
+        groups: [{
+            title: 'Setting up your canvas',
+            items: [
+                'Plain lorebooks start with an empty canvas. Drag entries from the drawer or tap their dots to place them.',
+                'Take off canvas keeps the entry in your book. Use the menu to clear unconnected entries from an older layout, or Undo to bring them back.',
+                'The dots now follow the canvas as you pan and zoom. Cards can sit edge to edge.',
+                'A stripe shows how each entry activates. Green means keywords, blue means Permanent and dashed purple means vectorized.',
+                'Searching entries leaves the selected character’s greetings available.',
+            ],
+        }, {
+            title: 'Packs',
+            items: [
+                'Select entries and tap Pack to wrap them together. You can also tap Pack and draw a box around entries or tap empty space.',
+                'Drag a selection into a pack to add the whole group. The pack grows to fit and Undo reverses the drop in one step.',
+            ],
+        }],
+    },
+    {
         version: '0.50.1',
         date: '2026-12-30',
         groups: [{

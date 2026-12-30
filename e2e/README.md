@@ -29,7 +29,7 @@ Use disposable data for checks that open SillyTavern and modify books or chats.
 
 `n5.mjs` checks Preview at 390px wide (BUILD_SPEC 13, N5): seeded from the open chat after real turns, it fires exactly what the chat fired; and every block reason of CONCEPTS 7 shows up on the sample book (waiting on an entry, lock not armed, lock waiting for its phrase, wait not run out, closed earlier, Once, close gate met, closed this turn by another entry, the switch already picked, wrong side, turned off), with highlights that explain themselves, the report page, Also active, Fresh start, each greeting of the chat character as a start, nothing saved, and Back. It starts a new Seraphina chat.
 
-`greetings.mjs` checks greetings in Hero mode in the browser harness (no SillyTavern and no chat): no canvas notice, one valid linked character selected automatically in the collapsed Greetings drawer, several linked characters offered by the drawer's source dropdown, a manual choice expanding immediately, search retaining the source row and showing “No matching greetings”, no links omitting the row, Rename storing a nickname in settings while a placed card shows it with "Alt 1" secondary and the book JSON stays untouched, Clear restoring the canonical label, collapsing without removing placed cards, an orphaned stored rule listed under the book menu's Unavailable greeting rules and Repointed to a real greeting, and the compact source row fitting at 390px. Run `CHROMIUM=/path/to/chrome node e2e/greetings.mjs`; it uses only made-up harness data.
+`greetings.mjs` checks greetings in Hero mode in the browser harness (no SillyTavern and no chat): no canvas notice, one valid linked character selected automatically in the collapsed Greetings drawer, several linked characters offered by the drawer's source dropdown, a manual choice expanding immediately, entry search leaving the selected greetings visible, no links omitting the row, Rename storing a nickname in settings while a placed card shows it with "Alt 1" secondary and the book JSON stays untouched, Clear restoring the canonical label, collapsing without removing placed cards, an orphaned stored rule listed under the book menu's Unavailable greeting rules and Repointed to a real greeting, and the compact source row fitting at 390px. Run `CHROMIUM=/path/to/chrome node e2e/greetings.mjs`; it uses only made-up harness data.
 
 `n6.mjs` checks N6 at 390px wide (BUILD_SPEC 17): the chat bubble's count and names against the prompt; two replies with WI Hero off caught up oldest first from the popup; Not now leaving the choice on the bubble, and Keep as is from there; the bubble's switch; an untested version named, and a missing thread standing the engine down to plain World Info. It starts a new Seraphina chat and reloads at the end.
 
@@ -161,6 +161,8 @@ choosing their test book; N7's own-card drop follows the canvas-controls rule (g
 long runs, restart the mock with `MOCK_KEEP_LOG=1 node e2e/mock.mjs` to retain prompts and continue numbering.
 
 ## Logic V2 graph
+
+Run `CHROMIUM=/usr/bin/google-chrome-stable node e2e/v2-setup.mjs` to exercise the desktop drawer and canvas with an ordinary synthetic book. It covers placement, removal, pack drawing and group drops with Undo.
 
 Run `CHROMIUM=/usr/bin/google-chrome-stable node e2e/v2-touch.mjs` for the integrated editor in the in-memory harness with emulated touch. It builds an empty book into a pack with a Moment and a character greeting, edits both delays, checks mixed group memory and previews without writing.
 

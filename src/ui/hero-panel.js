@@ -6,7 +6,7 @@ import { ic } from './icons.js';
 import { explainNode } from './explain-meta.js';
 import { bookSettings, cardKey, setFolder, sortEntries, strategyOf, titleOf } from './data.js';
 import { rawConfig } from '../engine/model.js';
-import { CH } from './canvas-graph.js';
+import { batchOffset } from './v2/placement.js';
 import { resizer } from './desk.js';
 /**
  * @param {object} A The app's context: { S, H, main, root, layer, library, settings, saveSettings, render, canvas()
@@ -85,11 +85,11 @@ export function createHeroPanel(A) {
         const picked = () => [...(H.psel ?? [])].filter(u => st.data.entries[u]);
         const keysOf = uids => uids.map(u => cardKey(st.data.entries[u]));
         // Desktop and phone alike: the selected entries that are on the canvas light up there.
-        const cardIds = uids => keysOf(uids).map(k => graph()?.resolve(k)).filter(Boolean).map(id => 'id:' + id);
+        const cardIds = uids => keysOf(uids).filter(k => graph()?.has(k)).map(k => graph()?.resolve(k)).filter(Boolean).map(id => 'id:' + id);
         const light = () => { if (H.psel) canvas()?.setPicked(new Set(cardIds(picked())), true); };
         /** Puts entries on the canvas: at a point (one under another, from there), or each beside its partner. */
         const placeMany = (uids, at = null) => {
-            if (at || uids.length === 1) keysOf(uids).forEach((key, i) => graph()?.place(key, at && { x: at.x, y: at.y + i * (CH + 24) }));
+            if (!graph()?.placeMany(keysOf(uids), at)) { panelState(); return; }
             H.panel = false;
             H.psel = null; // done: the next tap on a row opens it again (Features 1, owner's test)
             render();
@@ -146,8 +146,10 @@ export function createHeroPanel(A) {
                     const size = { width: `${box.width}px`, height: `${box.height}px`, fontSize: `${Math.max(8, 13 * box.scale)}px` };
                     Object.assign(ghost.style, { transform: `translate(${box.left - r.left}px, ${box.top - r.top}px)`, ...size });
                     if (tail.length) ghost.textContent = title;
-                    // A group shows every card, one under another, as they will land (placeMany's column).
-                    tail.forEach((t, i) => Object.assign(t.style, { display: '', transform: `translate(${box.left - r.left}px, ${box.top - r.top + (i + 1) * (CH + 24) * box.scale}px)`, ...size }));
+                    tail.forEach((t, i) => {
+                        const offset = batchOffset(i + 1, tail.length + 1);
+                        Object.assign(t.style, { display: '', transform: `translate(${box.left - r.left + offset.x * box.scale}px, ${box.top - r.top + offset.y * box.scale}px)`, ...size });
+                    });
                 } else {
                     Object.assign(ghost.style, { transform: `translate(${ev.clientX - r.left}px, ${ev.clientY - r.top}px)`, width: '', height: '', fontSize: '' });
                     if (tail.length) ghost.textContent = `${title} +${tail.length}`;
@@ -174,7 +176,7 @@ export function createHeroPanel(A) {
                 if (!at) { panelState(); return; }
                 const all = many();
                 if (all) { placeMany(all, at); return; }
-                graph()?.place(key, at);
+                if (!graph()?.place(key, at)) { panelState(); return; }
                 H.panel = false;
                 render();
                 layer.toast(`${title} placed`);
@@ -237,7 +239,6 @@ export function createHeroPanel(A) {
             const source = sourceState.selection;
             const canPick = sourceState.canPick;
             const allGreets = source ? chatGreetings(st.data, book) : [];
-            const greets = allGreets.filter(g => !needle || g.title.toLowerCase().includes(needle) || g.canonical.toLowerCase().includes(needle) || g.text.toLowerCase().includes(needle));
             if (sourceState.visible) {
                 // Source discovery and the greeting folder share one compact row, but remain independent controls.
                 const open = !!source && H.openFolders.has('\u0000greetings');
@@ -268,8 +269,7 @@ export function createHeroPanel(A) {
                 if (open) {
                     const box = el('div', 'pgrp');
                     if (!allGreets.length) box.append(el('div', 'greetempty', `${source.name} has no greetings`));
-                    else if (!greets.length) box.append(el('div', 'greetempty', 'No matching greetings'));
-                    for (const g of greets) {
+                    for (const g of allGreets) {
                         const r = el('div', 'prow greet');
                         r.dataset.key = g.key;
                         const nm = el('span', 'nm');
@@ -379,6 +379,7 @@ export function createHeroPanel(A) {
                     const rowMenu = () => layer.sheet(titleOf(e), sh => {
                         sh.append(layer.opt('Open entry', () => { layer.close(); openHeroTab(book, e.uid); }, { icon: 'tab', val: desk ? 'Double-click' : undefined, explain: { key: 'inspector.readEntry', title: titleOf(e) } }));
                         if (placed || desk) sh.append(layer.opt('Inspect', () => { layer.close(); inspect(book, key); }, { icon: 'eye', val: desk ? 'Click' : undefined, explain: { key: 'nav.open', title: 'Inspect', text: 'Opens this entry in the inspector. Nothing is changed.' } }));
+                        if (placed) sh.append(layer.opt('Take off canvas', () => { layer.close(); graph()?.remove([key]); }, { icon: 'x' }));
                         sh.append(layer.opt('Delete', () => {
                             layer.close();
                             if (H.insp?.key === key) H.insp = null;
@@ -437,6 +438,15 @@ export function createHeroPanel(A) {
                 acts.append(b);
             };
             act('canvas', 'Place', () => placeMany(uids));
+            const batch = action => {
+                H.panel = false;
+                H.psel = null;
+                canvas()?.setPicked(new Set(), true);
+                render();
+                graph()?.[action](keysOf(uids));
+            };
+            act('tag', 'Pack', () => batch('packSelection'));
+            act('x', 'Take off', () => batch('remove'));
             act('move', 'Move', () => folderSheet(book, null, f => {
                 for (const u of uids) if (st.data.entries[u]) setFolder(settings, book, st.data.entries[u], f);
                 saveSettings();
