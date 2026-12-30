@@ -5,6 +5,19 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
+        version: '0.50.1',
+        date: '2026-12-30',
+        groups: [{
+            title: 'Hero mode',
+            items: [
+                'Hero opens directly on the Logic V2 canvas. Use the tabs to switch between the canvas, Preview and your notes.',
+                'Open the entry panel and expand Greetings. Tap a dot to place a greeting or drag it to a spot on the canvas.',
+                'Hold a card to move it on a phone. Fit and zoom sit above Undo and Redo.',
+                'Older Hero books show a warning beside their name. Reimport a clean copy if you want to start fresh.',
+            ],
+        }],
+    },
+    {
         version: '0.50.0',
         date: '2026-12-29',
         groups: [

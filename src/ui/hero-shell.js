@@ -5,14 +5,15 @@
 import { bookSettings, cardKey, entriesOf } from './data.js';
 import { btn, el, html, keyed } from './dom.js';
 import { canvasBook } from './canvas-graph.js';
-import { canvasElements, canvasInputSig } from './canvas-sig.js';
-import { canvasMemory, mountCanvas } from './canvas.js';
+import { mountGraph } from './v2/editor.js';
+import { readGraph, stageGraph } from './v2/book.js';
+import { openNote } from './v2/note.js';
+import { canvasMemory } from './canvas.js';
 import { closedText } from './logic-text.js';
 import { entryStatus, slotValues, writtenText } from '../engine/turn.js';
 import { ic, setIcon } from './icons.js';
 import { explainNode } from './explain-meta.js';
 import { blockingUids } from './model-issues.js';
-import { mountPieceBar } from './piecebar.js';
 import { strategyColor } from './entry-page.js';
 import { keywordDrafts } from './keyword-drafts.js';
 
@@ -74,6 +75,12 @@ export function createHeroShell(A) {
             if (!key.startsWith('id:')) return null;
             const node = model.nodes.get(`${book}/${key.slice(3)}`);
             if (!node) return null;
+            const rec = state.logic?.[node.key];
+            if (rec) return {
+                fired: state.fired[node.key] ?? 0, waiting: rec.status === 'waiting',
+                closed: rec.status === 'closed' ? rec.reason || 'rule' : null,
+                happened: node.moment ? rec.occurred != null : undefined,
+            };
             const s = entryStatus(node, state, chat, model, node.masks.some(m => m.written) ? (values ??= slotValues(model, state, chat)) : null);
             return {
                 fired: state.fired[node.key] ?? 0,
@@ -207,7 +214,7 @@ export function createHeroShell(A) {
             items.push({
                 key: 'hero-book',
                 update: bp => {
-                    bp.querySelector('span').textContent = book ?? 'No book';
+                    bp.querySelector('span').textContent = book && A.olderBook(library.peek(book)) ? '⚠ Not Logic V2 · ' + book : book ?? 'No book';
                     bp.title = 'Switch book';
                 },
             });
@@ -254,6 +261,9 @@ export function createHeroShell(A) {
     }
 
     function closeHeroTab(i) {
+        const t = H.tabs[i];
+        drafts.get(t)?.querySelector('.note-tab')?.dispose();
+        drafts.delete(t);
         H.tabs.splice(i, 1);
         if (H.active === i) H.active = i < H.tabs.length ? i : i > 0 ? i - 1 : 'canvas'; // the next tab slides into its place
         else if (typeof H.active === 'number' && H.active > i) H.active--;
@@ -261,16 +271,20 @@ export function createHeroShell(A) {
     }
 
     /** Opens an entry in a Hero tab (the inspector comes in N4). */
-    function openHeroTab(book, uid, mask = null) {
+    function openHeroTab(book, uid, mask = null, options = {}) {
         let i = H.tabs.findIndex(t => t.book === book && t.uid === uid);
         if (i < 0) { H.tabs.push({ book, uid }); i = H.tabs.length - 1; }
         H.tabs[i].mask = mask;
+        H.tabs[i].options = options;
         H.active = i;
         H.panel = false;
         render();
     }
 
     function heroBack() {
+        const panel = main.querySelector('.note-tab');
+        if (panel) { panel.back(); return true; }
+        if (!H.panel && graph?.back()) return true;
         if (S.desk) return heroBackDesk();
         // Back through explain mode's own layers keeps explain mode on; only at its canvas root does it end.
         if (H.explain) {
@@ -309,30 +323,55 @@ export function createHeroShell(A) {
         return false;
     }
 
-    /**
-     * What the canvas draws from, as one string: when a Hero draw finds it unchanged (a piece bar step that only
-     * changes the strip, the inspector opening, the panel), the cards and links stay as they are. The entry side is
-     * already on the model; only the saved cards, hidden entries and chat identity are read here.
-     */
-    function canvasSig(book, model) {
-        const memory = canvasMemory(bookSettings(settings, book));
-        const c = ctx();
-        // Chat state on and off patch the cards' status badges in place (canvas.patchStatus); it is not geometry, so
-        // it is not here. Chat identity is, because a different chat belongs to different cards. The greeting list is
-        // here too: selecting another character (or renaming a greeting) changes the start cards without a book edit.
-        const greets = chatGreetings(library.peek(book), book).map(g => `${g.key}|${g.title}|${g.canonical}|${g.changed}`).join(',');
-        const chatKey = [c.getCurrentChatId?.() ?? c.chatId ?? null, c.characterId ?? null, model?.greetingsAvatar ?? null, greets];
-        return canvasInputSig({
-            model,
-            elements: () => canvasElements(book, library.peek(book), model, e => entryFolder(book, e)),
-            cards: memory.cards,
-            placed: memory.placed,
-            hidden: hiddenIn(book),
-            chat: chatKey,
+    let graph;
+    const drafts = new Map();
+    function unmount() {
+        graph?.dispose();
+        graph = heroCanvas = null;
+    }
+    function renderNote(t) {
+        if (drafts.has(t)) return main.append(drafts.get(t));
+        const book = t.book;
+        const read = () => readGraph(library.peek(book), [], bookSettings(settings, book).v2).rules;
+        const rules = read();
+        const ids = Object.keys(rules);
+        const id = ids.find(k => rules[k].uid === t.uid);
+        const original = rules[id];
+        if (!original || original.pack || original.moment) {
+            main.append(el('div', 'empty-note', 'This entry is unavailable in the Logic V2 note editor.'));
+            return;
+        }
+        const holder = el('div', 'hero-workspace');
+        drafts.set(t, holder);
+        main.append(holder);
+        function close() {
+            drafts.delete(t);
+            closeHeroTab(H.tabs.indexOf(t));
+        }
+        openNote(holder, original, {
+            book, name: original.label, ...t.options,
+            reserved: ids.filter(k => k !== id).flatMap(k => rules[k].fields?.map(f => f.label) ?? []),
+            links: field => ids.filter(k => {
+                const r = rules[k];
+                const gates = [r.when, r.until, ...(r.aliases ?? []).map(a => a.when), ...(r.masks ?? []).map(m => m.when)];
+                return gates.flat(2).some(ref => ref?.id === id && ref.field === field) ||
+                    (k === id && r.masks?.some(m => m.content?.includes('{{field:' + field + '}}')));
+            }).map(k => rules[k].label),
+            cancel: close,
+            done(note) {
+                try {
+                    const current = read();
+                    if (JSON.stringify(current[id]) !== JSON.stringify(original)) return false;
+                    const candidate = stageGraph(library.peek(book), current, { ...current, [id]: note }, A.template);
+                    undoHistory.touch(book);
+                    if (!library.change(book, d => { Object.assign(d, candidate); return true; }, { quiet: true })) return false;
+                    undoHistory.touch(book);
+                } catch (e) { layer.toast(e.message); return false; }
+                close();
+                return true;
+            },
         });
     }
-    /** The canvas kept between Hero draws of the same book: { book, data, vp, sig, data() cache }. */
-    let heroMount = null;
 
     function renderHero() {
         renderTabs();
@@ -348,63 +387,22 @@ export function createHeroShell(A) {
         explainDrawn();
         if (typeof H.active === 'number' && !H.tabs[H.active]) H.active = 'canvas';
         const keepBook = H.active === 'canvas' ? heroBook() : null;
-        const kept = heroMount && heroCanvas && keepBook && heroMount.book === keepBook && library.peek(keepBook) === heroMount.data
-            && main.dataset.page === 'hero:canvas' && heroMount.vp.parentNode === main ? heroMount : null;
-        if (kept) {
-            need(keepBook); // Also prune Moments just taken off this retained canvas.
-            // Same canvas: everything around it is drawn again (cheap), the cards and links only if they changed.
-            // The kept panel and inspector shells stay where they are (their nodes carry data-retained).
-            for (const n of [...main.children]) if (n !== kept.vp && !n.dataset?.retained) n.remove();
-            kept.vp.querySelector('.legend')?.remove();
-            if (H.legend) kept.vp.append(legendBox());
-            const sig = canvasSig(keepBook, modelOf(keepBook, kept.data));
-            heroCanvas.overlay(null); // the piece bar sets its own again, as on a fresh canvas
-            // Show chat state patched the cards rather than being part of the signature: an internal draw (Tidy, a
-            // flash, a layer flip) asks the cached view for the current state, so keep it current here too.
-            const cache = kept.cache;
-            if (cache && cache.chatState !== H.chatState) {
-                cache.chatState = H.chatState;
-                cache.status = H.chatState ? chatStatus(keepBook) : () => null;
-            }
-            const canvasOwed = heroCanvas.needsRender?.();
-            if (sig !== kept.sig || canvasOwed) {
-                if (sig !== kept.sig) kept.cache = heroView(keepBook, canvasData(keepBook, kept.data));
-                heroCanvas.render();
-                undoHistory.settle(keepBook);
-                kept.sig = sig;
-            } else {
-                // Same cards and links: a chat change (including Show chat state itself) only patches the badges and
-                // card state in place, with no routing and no card recreation.
-                heroCanvas.patchStatus(H.chatState ? chatStatus(keepBook) : () => null);
-                heroCanvas.refreshShaping(); // the strip picked another part or dot of the line it shapes
-            }
-            heroAround(keepBook, kept.data);
+        for (const [t, holder] of drafts) if (!H.tabs.includes(t)) {
+            holder.querySelector('.note-tab')?.dispose();
+            drafts.delete(t);
+        }
+        if (graph && graph.book === keepBook && !graph.stale() && main.querySelector('.hero-workspace')) {
+            graph.refreshTitles();
+            heroAround(keepBook, library.peek(keepBook));
             return;
         }
-        main.innerHTML = '';
-        heroCanvas?.dispose?.();
-        heroCanvas = null;
-        heroMount = null;
+        unmount();
+        main.replaceChildren();
         if (typeof H.active === 'number') {
-            const t = H.tabs[H.active];
             main.dataset.page = `hero:${H.active}`;
-            const nav = { up: () => closeHeroTab(H.active), go: uid => { t.uid = uid; t.mask = null; render(); }, tab: t };
-            if (S.desk) {
-                // Desktop: the shared entry page, Story logic always open, "Show on canvas ›".
-                S.ui.logic = true;
-                const e = library.peek(t.book)?.entries[t.uid];
-                const folder = e ? entryFolder(t.book, e) : '';
-                renderEntry({ type: 'entry', book: t.book, uid: t.uid }, nav, main, {
-                    desk: {
-                        crumbs: [{ label: t.book }, ...(folder ? folder.split('/').map(f => ({ label: f })) : [])],
-                        showOnCanvas: e ? () => { showOnCanvas(t.book, cardKey(e)); inspect(t.book, cardKey(e)); } : null,
-                        onCanvas: e ? onCanvas(t.book, cardKey(e)) : false,
-                    },
-                });
-                if (S.search) desk().renderSearch();
-                return;
-            }
-            renderEntry({ type: 'entry', book: t.book, uid: t.uid }, nav);
+            try { renderNote(H.tabs[H.active]); }
+            catch (e) { main.append(el('div', 'empty-note', e.message)); }
+            if (S.desk && S.search) desk().renderSearch();
             return;
         }
         if (H.active === 'preview') { renderPreviewTab(); if (S.desk && S.search) desk().renderSearch(); return; }
@@ -432,43 +430,32 @@ export function createHeroShell(A) {
         const data = need(book);
         if (!data) { const v = el('div', 'view'); v.append(el('div', 'empty-note', loadingNote(book))); main.append(v); return; }
 
-        if (S.desk) deskColumns(); // the columns first, so the canvas fits the room it really has
+        if (S.desk) deskColumns();
+        const workspace = el('div', 'hero-workspace');
         const vp = el('div', 'vp');
         vp.tabIndex = -1;
-        main.append(vp);
-        if (H.legend) vp.append(legendBox());
-        const mount = { book, data, vp, sig: null, cache: null };
-        heroCanvas = mountCanvas(vp, {
-            book: () => (mount.cache ??= heroData(book, data)),
-            save: saveSettings,
-            open: (key, piece) => inspect(book, key, piece),
-            pack: name => packSheet(book, data, name),
-            renamePack: name => renamePackAsk(book, name),
-            lasso: lassoFor(book, data),
-            toast: text => layer.toast(text),
-            holdEmpty: at => placePicker(book, data, at),
-            explaining: () => !!H.explain, // explain mode: a press only moves the view
-            // A loose end let go on empty canvas: the entry picked there is placed and takes the loose end.
-            looseEmpty: at => placePicker(book, data, at, key => { const end = barApi(book).nodeOf(key); if (end) H.bar.loosePick?.(end); }),
-            undo: () => historyStep(false), // a two-finger tap
-            tapTarget: (hit, at) => barTap(book, hit, at),
-            shaping: () => barShaping(book),
-            shapeSet: (pick, changed) => barShapeSet(pick, changed),
-            focused: () => (H.insp?.book === book ? H.insp.key : null),
-            tapEmpty: () => {
-                if (H.panel) { H.panel = false; panelState(); }
-                if (S.desk) { H.insp = null; heroInspector(book, data); return; }
-                if (H.insp) { H.insp = null; dropInspector(); heroCanvas?.phoneFocus?.(); }
-            },
-            ...(S.desk ? deskCanvas(book, data) : {}),
-        });
-        heroMount = mount;
-        heroCanvas.render();
-        undoHistory.settle(book); // cards the draw placed on its own are not an edit
-        mount.sig = canvasSig(book, modelOf(book, data)); // after the draw, which can place cards
+        const sheet = el('section');
+        sheet.id = 'sheet';
+        sheet.hidden = true;
+        workspace.append(vp, sheet);
+        main.append(workspace);
+        try {
+            graph = mountGraph(workspace, {
+                book, library, history: undoHistory, prefs: () => bookSettings(settings, book),
+                template: A.template, saveSettings, ctx, active: A.active, greetingFp: A.greetingFp,
+                layer, changed: () => heroAround(book, data), undo: () => historyStep(false),
+                noteTab: openHeroTab, greetings: () => chatGreetings(data, book),
+                explaining: () => !!H.explain, wheel: () => deskSettings().wheel,
+            });
+            heroCanvas = graph.canvas;
+            undoHistory.settle(book);
+        } catch (e) {
+            console.error('WI Hero canvas', e);
+            workspace.replaceChildren(el('div', 'empty-note', e.message));
+        }
         heroAround(book, data);
     }
-    /** Undo and redo on the canvas (Ctrl+Z, Ctrl+Shift+Z on desktop), greyed out when there is nothing to step to. */
+
     function historyButtons(book) {
         const box = el('div', 'histbtns');
         const u = btn('', ic('undo'), () => historyStep(false), 'Undo (Ctrl Z)');
@@ -485,67 +472,28 @@ export function createHeroShell(A) {
         return box;
     }
 
-    let checksMemo = null;
-    /**
-     * Dead branches on the canvas (#42): the story logic's own check. Keyword clashes are counted in the entry panel
-     * instead (Features 8); the ☰ menu keeps both rows. Nothing when no branch is dead.
-     */
-    function checksChip(book, data) {
-        // Counted again only when a book changed (library.bookVersion(book)), or its pending deletes did.
-        const sig = `${book}|${library.bookVersion(book)}|${[...hiddenIn(book)].join(',')}`;
-        if (checksMemo?.data !== data || checksMemo.sig !== sig) checksMemo = { data, sig, n: deadCount(book, data) };
-        const dead = checksMemo.n;
-        if (!dead) return [];
-        const label = `${dead} dead branch${dead === 1 ? '' : 'es'}`;
-        const b = btn('checkchip dead', html`${ic('alert', 's')}<span></span>`, () => deadSheet(book), label);
-        explainNode(b, 'shell.checks', { title: label });
-        b.querySelector('span').textContent = `${dead} dead`;
-        b.title = label;
-        b.addEventListener('pointerdown', e => e.stopPropagation()); // not a canvas pan
-        return [b];
-    }
-
-    /** What sits around the canvas: the entry panel, the piece bar and the inspector. */
     function heroAround(book, data) {
         if (S.desk) deskColumns();
-        const vp = heroMount?.vp;
+        const vp = main.querySelector('.vp');
         if (vp) {
-            vp.querySelector(':scope > .checkchip')?.remove();
             vp.querySelector(':scope > .histbtns')?.remove();
-            vp.append(...checksChip(book, data), historyButtons(book));
+            vp.append(historyButtons(book));
+            heroCanvas.patchStatus(H.chatState ? chatStatus(book) : () => null);
         }
-        if (!S.desk) {
-            // Phones: the "?" sits at the top right of the canvas.
-            const q = btn('explainq', ic('help'), () => (H.explain ? stopExplain() : startExplain()), 'Explain: tap something to learn about it');
-            main.append(q);
-        }
+        main.querySelector(':scope > .explainq')?.remove();
+        if (!S.desk) main.append(btn('explainq', ic('help'), () => H.explain ? stopExplain() : startExplain(), 'Explain: tap something to learn about it'));
         heroPanel(book, data);
-        if (H.bar.edit && H.bar.edit.book !== book) H.bar.edit = null;
-        mountPieceBar(barApi(book));
-        if (S.desk) { heroInspector(book, data); if (S.search) desk().renderSearch(); return; }
-        if (H.insp?.book === book) inspectorFor(book, data);
-        else dropInspector();
-    }
-    function legendBox() {
-        const lg = el('div', 'legend');
-        for (const [v, label, dashed] of [['open', 'opens'], ['close', 'closes', true], ['glue', 'glue'], ['mask', 'mask'], ['pack', 'pack', true]]) {
-            const s = el('span');
-            s.style.color = `var(--p-${v})`;
-            s.append(el('i', dashed ? 'd' : ''), label);
-            lg.append(s);
-        }
-        return lg;
+        if (S.desk && S.search) desk().renderSearch();
     }
 
-    /** Terminal teardown (A4): the mounted canvas, its gestures, timers, observers and indexes. */
     function dispose() {
-        heroCanvas?.dispose?.();
-        heroCanvas = null;
-        heroMount = null;
+        unmount();
+        for (const holder of drafts.values()) holder.querySelector('.note-tab')?.dispose();
+        drafts.clear();
     }
 
     return {
-        canvas: () => heroCanvas,
+        canvas: () => heroCanvas, graph: () => graph, unmount,
         chatStatus, heroBack, heroBook, heroData, openHeroTab, renderHero, renderHeroTabs, closeHeroTab, dispose,
     };
 }

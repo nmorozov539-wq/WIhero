@@ -5,11 +5,9 @@ import { btn, el, html, pressable } from './dom.js';
 import { ic } from './icons.js';
 import { explainNode } from './explain-meta.js';
 import { bookSettings, cardKey, setFolder, sortEntries, strategyOf, titleOf } from './data.js';
+import { rawConfig } from '../engine/model.js';
 import { CH } from './canvas-graph.js';
-import { momentName } from './canvas-graph.js';
-import { canvasMemory } from './canvas.js';
 import { resizer } from './desk.js';
-
 /**
  * @param {object} A The app's context: { S, H, main, root, layer, library, settings, saveSettings, render, canvas()
  *   (the mounted canvas or null), listShown, deskSettings, deskColumns, createEntry, entriesShown, momentsOf, sortBy,
@@ -20,7 +18,7 @@ import { resizer } from './desk.js';
 export function createHeroPanel(A) {
     const {
         S, H, main, root, layer, library, settings, saveSettings, render, canvas, listShown, deskSettings, deskColumns,
-        createEntry, entriesShown, momentsOf, sortBy, entryFolder, chatGreetings, linkText, showOnCanvas, onCanvas, inspect, openHeroTab, bookPicker, heroBookMenu, deleteEntries,
+        graph, olderBook, entriesShown, momentsOf, sortBy, entryFolder, chatGreetings, linkText, showOnCanvas, onCanvas, inspect, openHeroTab, bookPicker, heroBookMenu, deleteEntries,
         folderSheet, bulkEdit, clashCount, clashesSheet, nickname, setNickname, greetingSourceState, openGreetingPicker,
     } = A;
     let shell = null;
@@ -57,8 +55,7 @@ export function createHeroPanel(A) {
         q.addEventListener('input', () => { H.q = q.value; fill(); });
         const plus = btn('round flat', ic('plus'), () => layer.askText({
             title: 'New entry', placeholder: 'Entry name', ok: 'Create',
-            // Made, not placed: it waits in the panel with a hollow dot until it is placed.
-            done: name => { createEntry(book, name); H.panel = true; H.q = ''; render(); layer.toast(`${name} made. Drag or tap its dot to place it`); },
+            done: name => { H.panel = false; H.q = ''; panelState(); graph()?.create(name); },
         }), 'New entry');
         explainNode(plus, 'shell.panel.newEntry');
         ph.append(q);
@@ -88,23 +85,16 @@ export function createHeroPanel(A) {
         const picked = () => [...(H.psel ?? [])].filter(u => st.data.entries[u]);
         const keysOf = uids => uids.map(u => cardKey(st.data.entries[u]));
         // Desktop and phone alike: the selected entries that are on the canvas light up there.
-        const light = () => { if (H.psel) canvas()?.setPicked(new Set(keysOf(picked()).filter(k => st.view?.ids?.has(k))), true); };
+        const cardIds = uids => keysOf(uids).map(k => graph()?.resolve(k)).filter(Boolean).map(id => 'id:' + id);
+        const light = () => { if (H.psel) canvas()?.setPicked(new Set(cardIds(picked())), true); };
         /** Puts entries on the canvas: at a point (one under another, from there), or each beside its partner. */
         const placeMany = (uids, at = null) => {
-            const mem = canvasMemory(bookSettings(settings, book));
-            keysOf(uids).forEach((key, i) => {
-                const c = { ...(mem.cards[key] ?? {}), placed: true };
-                if (at) Object.assign(c, { x: at.x, y: at.y + i * (CH + 24) }); else if (!st.view?.ids?.has(key)) { delete c.x; delete c.y; }
-                delete c.ports;
-                mem.cards[key] = c;
-            });
-            saveSettings();
+            if (at || uids.length === 1) keysOf(uids).forEach((key, i) => graph()?.place(key, at && { x: at.x, y: at.y + i * (CH + 24) }));
             H.panel = false;
             H.psel = null; // done: the next tap on a row opens it again (Features 1, owner's test)
             render();
             const cv = canvas();
-            if (cv && uids.length > 1) { cv.setPicked(new Set(keysOf(uids)), true); if (!at) cv.fit(); }
-            else if (cv && !at) cv.centerOn(keysOf(uids)[0]);
+            if (cv && uids.length > 1) { cv.setPicked(new Set(cardIds(uids)), true); if (!at) cv.fit(); }
             layer.toast(uids.length === 1 ? `${titleOf(st.data.entries[uids[0]])} placed` : `${uids.length} entries placed. Drag any of them to move them together`);
         };
         // Dragging a dot out of the panel places the card where it is dropped (or moves it there). The panel slides
@@ -184,10 +174,7 @@ export function createHeroPanel(A) {
                 if (!at) { panelState(); return; }
                 const all = many();
                 if (all) { placeMany(all, at); return; }
-                const mem = canvasMemory(bookSettings(settings, book));
-                mem.cards[key] = { ...(mem.cards[key] ?? {}), placed: true, x: at.x, y: at.y };
-                delete mem.cards[key].ports;
-                saveSettings();
+                graph()?.place(key, at);
                 H.panel = false;
                 render();
                 layer.toast(`${title} placed`);
@@ -226,7 +213,7 @@ export function createHeroPanel(A) {
             filled = true;
             const top = list.scrollTop;
             list.innerHTML = '';
-            const on = st.view?.ids ?? new Set();
+            const on = { has: key => graph()?.has(key) };
             const needle = H.q.trim().toLowerCase();
             // Folders as a tree (Features 2): Places/Town sits inside Places.
             const tree = { path: '', kids: new Map(), entries: [], n: 0 };
@@ -301,7 +288,6 @@ export function createHeroPanel(A) {
                         const gd = btn(`dotc${placed ? ' in' : ''}`, html`<i></i>`, ev => {
                             ev.stopPropagation();
                             if (dragged(ev)) return;
-                            if (!placed) { canvasMemory(bookSettings(settings, book)).cards[g.key] = { placed: true }; saveSettings(); }
                             showOnCanvas(book, g.key);
                         }, placed ? `Show ${g.title} on the canvas` : `Place ${g.title} on the canvas`);
                         explainNode(gd, 'shell.panel.dot', { title: placed ? `Show ${g.title} on the canvas` : `Place ${g.title} on the canvas` });
@@ -318,7 +304,7 @@ export function createHeroPanel(A) {
             const moments = sortEntries(momentsOf(book, st.data), 'az').filter(e => !needle || titleOf(e).toLowerCase().includes(needle) || (e.key ?? []).some(k => String(k).toLowerCase().includes(needle)));
             if (moments.length) {
                 const open = !H.closedFolders.has('\u0000moments');
-                const hd = btn(`phdr${open ? ' open' : ''}`, html`${ic('right')}<span>Moments</span><small></small>`, () => { open ? H.closedFolders.add('\u0000moments') : H.closedFolders.delete('\u0000moments'); fill(); });
+                const hd = btn(`phdr${open ? ' open' : ''}`, html`${ic('right')}<span>Packs &amp; Moments</span><small></small>`, () => { open ? H.closedFolders.add('\u0000moments') : H.closedFolders.delete('\u0000moments'); fill(); });
                 explainNode(hd, 'panel.folder', { title: 'Moments' });
                 hd.querySelector('small').textContent = moments.length;
                 list.append(hd);
@@ -329,20 +315,20 @@ export function createHeroPanel(A) {
                         const r = el('div', 'prow greet moment');
                         r.dataset.key = key;
                         const nm = el('span', 'nm');
-                        nm.append(el('b', '', momentName(e)), el('small', '', (e.key ?? []).map(k => `“${k}”`).join(' · ') || 'no phrases yet'));
+                        nm.append(el('b', '', titleOf(e)), el('small', '', rawConfig(e)?.logic?.pack ? 'Pack' : (e.key ?? []).map(k => `“${k}”`).join(' · ') || 'no phrases yet'));
                         r.append(nm);
                         if (canvas()?.view?.m?.byId(key)?.problem) r.append(el('span', 'pbang', '!'));
                         const placed = on.has(key);
-                        const place = () => { if (!placed) { canvasMemory(bookSettings(settings, book)).cards[key] = { placed: true }; saveSettings(); } showOnCanvas(book, key); };
-                        const gd = btn(`dotc${placed ? ' in' : ''}`, html`<i></i>`, ev => { ev.stopPropagation(); if (!dragged(ev)) place(); }, placed ? `Show ${momentName(e)} on the canvas` : `Place ${momentName(e)} on the canvas`);
-                        explainNode(gd, 'shell.panel.dot', { title: placed ? `Show ${momentName(e)} on the canvas` : `Place ${momentName(e)} on the canvas` });
-                        if (desk) { dotDrag(r, key, momentName(e)); r.classList.toggle('on', H.insp?.key === key); } else dotDrag(gd, key, momentName(e));
+                        const place = () => { showOnCanvas(book, key); };
+                        const gd = btn(`dotc${placed ? ' in' : ''}`, html`<i></i>`, ev => { ev.stopPropagation(); if (!dragged(ev)) place(); }, placed ? `Show ${titleOf(e)} on the canvas` : `Place ${titleOf(e)} on the canvas`);
+                        explainNode(gd, 'shell.panel.dot', { title: placed ? `Show ${titleOf(e)} on the canvas` : `Place ${titleOf(e)} on the canvas` });
+                        if (desk) { dotDrag(r, key, titleOf(e)); r.classList.toggle('on', H.insp?.key === key); } else dotDrag(gd, key, titleOf(e));
                         r.append(gd);
                         r.addEventListener('click', ev => { if (desk && dragged(ev)) return; if (placed || desk) inspect(book, key); else place(); });
                         const canOpen = placed || desk;
                         explainNode(r, canOpen ? 'shell.panel.row' : 'shell.panel.dot', canOpen
-                            ? { title: momentName(e), text: desk ? `Inspects ${momentName(e)} on the canvas. Nothing is changed.` : `Opens ${momentName(e)} in a tab of its own. Nothing is changed.` }
-                            : { title: momentName(e), text: `Places ${momentName(e)} on the canvas.` });
+                            ? { title: titleOf(e), text: desk ? `Inspects ${titleOf(e)} on the canvas. Nothing is changed.` : `Opens ${titleOf(e)} in a tab of its own. Nothing is changed.` }
+                            : { title: titleOf(e), text: `Places ${titleOf(e)} on the canvas.` });
                         box.append(r);
                     }
                     list.append(box);
@@ -385,7 +371,7 @@ export function createHeroPanel(A) {
                     const model = canvas()?.view?.m;
                     if (model?.byId(key)?.problem) { const b = el('span', 'pbang', '!'); b.title = 'This entry has a problem'; r.append(b); }
                     const placed = on.has(key);
-                    const place = () => { if (!placed) { canvasMemory(bookSettings(settings, book)).cards[key] = { placed: true }; saveSettings(); } showOnCanvas(book, key); };
+                    const place = () => { showOnCanvas(book, key); };
                     const d = btn(`dotc${placed ? ' in' : ''}`, html`<i></i>`, ev => { ev.stopPropagation(); if (!dragged(ev)) place(); },
                         placed ? `Show ${titleOf(e)} on the canvas` : `Place ${titleOf(e)} on the canvas`);
                     explainNode(d, 'shell.panel.dot', { title: placed ? `Show ${titleOf(e)} on the canvas` : `Place ${titleOf(e)} on the canvas` });
@@ -517,8 +503,8 @@ export function createHeroPanel(A) {
         const p = st.p;
         const pb = st.pb;
         st.data = data;
-        st.view = canvas()?.view;
-        const on = st.view?.ids ?? new Set();
+        const bookLabel = olderBook(data) ? '⚠ Not Logic V2 · ' + book : book;
+        const on = { has: key => graph()?.has(key) };
         const clashes = clashCount(book, data);
 
         if (desk) {
@@ -540,7 +526,7 @@ export function createHeroPanel(A) {
             }
             panelState = () => { st.fill(); p.classList.remove('closed'); };
             main.append(pb, p);
-            st.picker.querySelector('span').textContent = book;
+            st.picker.querySelector('span').textContent = bookLabel;
             st.picker.title = book;
             const lt = linkText(book);
             const g = library.isGlobal(book);
@@ -589,7 +575,7 @@ export function createHeroPanel(A) {
             const lt = linkText(book);
             const listed = entriesShown(book, data);
             const placed = listed.filter(e => on.has(cardKey(e))).length;
-            st.bp.querySelector('b span').textContent = book;
+            st.bp.querySelector('b span').textContent = bookLabel;
             st.bp.querySelector('small').textContent = `${library.isGlobal(book) ? 'Global' : lt ? `Linked to ${lt}` : 'Not linked'} · ${placed} of ${listed.length} placed`;
         }
 

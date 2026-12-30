@@ -8,7 +8,7 @@ const sample = JSON.parse(readFileSync(new URL('../examples/WIHero-Search-V2.jso
 const read = () => ev(async name => (await fetch('/api/worldinfo/get', {
     method: 'POST', headers: SillyTavern.getContext().getRequestHeaders(), body: JSON.stringify({ name }), cache: 'no-store',
 })).json(), book);
-const ui = page.locator('#wihero-editor .v2-editor');
+const ui = page.locator('#wihero-editor');
 const tap = selector => ui.locator(selector).click();
 const action = a => tap('[data-action="' + a + '"]');
 async function open() {
@@ -35,9 +35,12 @@ async function open() {
     await graph();
 }
 async function graph() {
-    await page.locator('#wihero-editor .tabbar .iconbtn').first().click();
-    await page.locator('#wihero-editor .opt').filter({ hasText: 'Logic V2' }).first().click();
-    await ui.locator('#find').waitFor();
+    if (await ev(() => wihero.app.state.mode !== 'hero')) {
+        await ui.locator('.tabbar .iconbtn').first().click();
+        await tap('.modebtn');
+        await tap('.modebtn');
+    }
+    await ui.locator('.vp').waitFor();
 }
 page.on('console', m => { if (/WI Hero graph/.test(m.text())) console.log(m.text()); });
 page.on('pageerror', e => console.error(e.stack));
@@ -52,13 +55,11 @@ try {
     await page.route('**/api/worldinfo/edit', route => route.request().postDataJSON().name === book
         ? route.fulfill({ status: 500, body: 'Test failure' }) : route.continue());
     await action('apply');
-    await tap('#save');
-    await ui.locator('.toast').filter({ hasText: 'Save failed' }).waitFor();
+    await assert.rejects(ev(name => wihero.library.flush(name), book));
     assert.deepEqual(await read(), before);
     assert.deepEqual(await ev(name => wihero.library.peek(name).entries[2].extensions.wihero.logic.when, book),
         [{ id: 'begin', state: 'closed' }]);
     await page.unroute('**/api/worldinfo/edit');
-    await tap('#save');
     await ev(book => wihero.library.flush(book), book);
     before.entries[2].extensions.wihero.logic.when = [{ id: 'begin', state: 'closed' }];
     assert.deepEqual(await read(), before);
@@ -98,7 +99,7 @@ try {
     }, book);
     await graph();
     console.log('Puppet Game opened');
-    const find = async id => { await tap('#find'); await action('find/' + id); };
+    const find = async id => { await ui.locator('.tabbar .iconbtn').first().click(); await ui.getByText('Find card',{exact:true}).click(); await action('find/' + id); };
     const wire = async (target, kind, source, value) => {
         await find(target);
         await action('source/' + kind);
@@ -130,20 +131,19 @@ try {
     await wire('Presentation', 'until', 'Report', 'finished');
     await wire('Consultation', 'when', 'Report', 'finished');
     console.log('Tracker wired');
-    await tap('#undo');
+    await action('home');
+    await tap('.histbtns button:first-child');
     assert.equal(await ev(name => !!wihero.library.peek(name).entries[6].extensions.wihero.logic.when, book), false);
     await wire('Consultation', 'when', 'Report', 'finished');
-    await tap('#save');
     await ev(name => wihero.library.flush(name), book);
     const saved = (await read()).entries;
     assert.equal(saved[4].extensions.wihero.logic.parent, 'Presentation');
     assert.deepEqual(saved[1].extensions.wihero.logic.until, [{id:'Report',field,value:'finished'}]);
     assert.deepEqual(saved[6].extensions.wihero.logic.when, saved[1].extensions.wihero.logic.until);
-    await tap('#brand');
-    await graph();
+    await tap('.tab[aria-label=Preview]');
+    await tap('.tab[aria-label=Canvas]');
     await find('Consultation');
     assert.match(await ui.locator('#sheet').innerText(), /Outcome = finished/);
-    await tap('#brand');
     await ev(() => wihero.app.hide());
     await send('wait in the hall');
     assert.doesNotMatch(lastPrompt(), /stage is ready|scarlet sash|private salon|Report finished/);

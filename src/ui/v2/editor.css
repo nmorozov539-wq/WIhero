@@ -1,19 +1,14 @@
-@import "../app.css";
-:host {position:absolute;inset:0;height:100%;z-index:20;background:#1b1c21;color-scheme:dark}
-main.wih{--tint:#1b1c21;--accent:#efa95e;--fg:#f2eee7;height:100%;width:100%;margin:auto}
-header strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-header button{flex:none}
-@media(min-width:740px){main.wih #sheet{padding-inline:max(20px,calc((100% - 680px)/2))}}
-header, #sheet .row, #sheet button, header button, #brand {display:flex;align-items:center;gap:9px}
-header{height:56px;padding:0 14px;border-bottom:1px solid var(--line2);background:var(--bar);flex:none}
-header strong,.grow{flex:1}
-header button{min-height:44px;min-width:40px;justify-content:center}
-#brand,#preview{color:var(--accent)}
-#preview{font-weight:600;font-size:14px}
+.hero-workspace{display:flex;flex-direction:column;position:relative;min-width:0;min-height:0;flex:1;overflow:hidden}
+[data-desk="1"] .main[data-page="hero:canvas"]>.hero-workspace{grid-column:2/-1;grid-row:1/-1}
+@scope (.hero-workspace) {
+#sheet .row,#sheet button{display:flex;align-items:center;gap:9px}
+.grow{flex:1}
+@media(min-width:740px){#sheet{padding-inline:max(20px,calc((100% - 680px)/2))}}
+@media(max-height:700px){#sheet{max-height:62dvh;padding-top:6px}}
 #sheet{padding:10px 16px max(16px,env(safe-area-inset-bottom));background:#25262c;border-radius:20px 20px 0 0;box-shadow:0 -1px 0 var(--line),0 -8px 26px #0002;z-index:10;max-height:68dvh;overflow:auto;overscroll-behavior:contain}
 #sheet:before{content:"";display:block;width:34px;height:4px;background:#ffffff38;border-radius:6px;margin:0 auto 6px}
 #sheet button{min-height:44px;justify-content:center;font-size:14px;font-weight:600;border-radius:10px;padding:0 10px}
-#sheet button:active,header button:active{background:var(--raised)}
+#sheet button:active{background:var(--raised)}
 #sheet .wide{width:100%;text-align:left;justify-content:flex-start;min-height:54px;padding:6px 0;gap:12px}
 #sheet .wide+.wide{border-top:1px solid var(--line2);border-radius:0}
 #sheet .wide span{flex:1;overflow-wrap:anywhere}
@@ -41,19 +36,15 @@ header button{min-height:44px;min-width:40px;justify-content:center}
 #sheet .note{font-family:var(--serif);font-size:17px;line-height:1.6;margin:10px 0}
 #sheet mark{background:#d9a06629;color:#ffc486;padding:2px 4px;border-radius:4px}
 #sheet .note input{width:100%}
-.vp .canvas-tools{bottom:14px;right:9px;gap:4px}
-.vp .canvas-tools button{height:40px;width:40px}
 .vp .card[data-current]{border-color:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 15%,transparent)}
 .vp .card[data-current] .t{color:var(--tone)}
 .vp .card[data-pick]{border:1.5px dashed var(--tone)}
-@media(max-height:700px){#sheet{max-height:62dvh;padding-top:6px}header{height:46px}.vp .canvas-tools{flex-direction:row;bottom:4px}.vp .canvas-tools button{width:36px;height:36px}}
 #sheet .head button{margin:0;min-width:40px;padding:0}
 #sheet .head button:first-child{margin-left:-9px}
 #sheet .head button:last-child{margin-right:-9px}
 #sheet .sub{min-height:40px;padding:0 12px}
 #sheet .sub:has(svg){margin-top:-6px}
 #sheet .wide>svg:last-child{color:var(--muted)}
-.vp .zlabel{bottom:8px}
 #sheet .head h2:first-child{margin-left:0}
 .vp .card{--tone:var(--p-open)}
 .sockets>span{display:flex;gap:6px;position:absolute;pointer-events:none;background:var(--card);border-radius:8px;padding:4px 7px;border:1px solid #ffffff24}
@@ -97,12 +88,12 @@ header button{min-height:44px;min-width:40px;justify-content:center}
 .vp .loosend{width:36px;height:36px;margin:-18px;border-radius:50%}
 .vp .loosend::after{inset:9px}
 #sheet .choice button{min-width:max-content;padding:0 6px}
-@media(max-width:385px),(max-height:785px){.vp .canvas-tools{flex-direction:row;bottom:15px}}
 
 /* Only the V2 routes are visible. Keep Hero's own input socket layer. */
 .vp .world>svg.lk:not(.routed,.ov,.dragguide){display:none}
 .vp .world>svg.pt .port{pointer-events:none}
-.vp .card .grip{display:none}
+.vp .card .grip:not(.gicon),.vp .card.keep .gicon{display:none!important}
+.vp .card .gicon{pointer-events:none}
 .vp .card:not(.greet){padding:0 16px 2px}
 .sockets .states{top:50%;right:-8px;transform:translateY(-50%);flex-direction:column;gap:9px;padding:4px}
 .sockets .states i{width:8px;height:8px}
@@ -119,119 +110,116 @@ header button{min-height:44px;min-width:40px;justify-content:center}
 #sheet[data-view=content]{position:absolute;inset:0;max-height:none;display:flex;flex-direction:column;border-radius:0;background:#202126}
 #sheet[data-view=content]:before{display:none}
 #sheet #entry-text{flex:1;min-height:180px;line-height:1.55;resize:none}
-.wih #sheet[data-view=inspect]{max-height:50%;overflow:auto}
+:scope #sheet[data-view=inspect]{max-height:50%;overflow:auto}
 
 .vp.focusing>:not(.world){display:none}
 .vp.focusing .world>:not(.fx):not(.keep),.vp.focusing .world>:not(.fx) :not(.keep):not(.keep *):not(:has(.keep)){display:none}
 .vp.focusing .keep .sockets{display:none}
 .vp.focusing .world>svg.fx{position:absolute;left:0;top:0;overflow:visible}
-.wih .vp.focusing .node{position:absolute;width:66px;height:34px;padding:0 4px;border-radius:9px;border:1px solid #55575f;background:#2c2d31;color:#eee;font-weight:600;font-size:13px;justify-content:center;overflow:hidden}
+:scope .vp.focusing .node{position:absolute;width:66px;height:34px;padding:0 4px;border-radius:9px;border:1px solid #55575f;background:#2c2d31;color:#eee;font-weight:600;font-size:13px;justify-content:center;overflow:hidden}
 .sec{margin-top:10px}
 .sechead{display:flex;justify-content:space-between;align-items:center;color:var(--c);font-size:12px;font-weight:700;text-transform:uppercase}
-.wih #sheet .cond{display:flex;width:100%;justify-content:space-between;text-align:left;min-height:40px;height:auto}
+:scope #sheet .cond{display:flex;width:100%;justify-content:space-between;text-align:left;min-height:40px;height:auto}
 
-.wih .vp.focusing .node.new{overflow:visible;border:2px solid var(--p-open)}
-.wih .vp.focusing .node.new::after{content:"New";position:absolute;top:-16px;left:0;font-size:11px;color:var(--p-open)}
-.wih .vp.focusing .junc{font-size:10px;padding:0 4px}
-.wih #sheet .goes .choice{flex-wrap:wrap}
+:scope .vp.focusing .node.new{overflow:visible;border:2px solid var(--p-open)}
+:scope .vp.focusing .node.new::after{content:"New";position:absolute;top:-16px;left:0;font-size:11px;color:var(--p-open)}
+:scope .vp.focusing .junc{font-size:10px;padding:0 4px}
+:scope #sheet .goes .choice{flex-wrap:wrap}
 
-.wih #sheet .goes{display:block}
-.wih #sheet .goes .choice{display:flex;flex-direction:row;flex-wrap:wrap;width:100%;gap:4px;margin-top:4px}
-.wih #sheet .goes .choice button{flex:0 0 auto;min-height:34px;height:auto;padding:4px 10px}
+:scope #sheet .goes{display:block}
+:scope #sheet .goes .choice{display:flex;flex-direction:row;flex-wrap:wrap;width:100%;gap:4px;margin-top:4px}
+:scope #sheet .goes .choice button{flex:0 0 auto;min-height:34px;height:auto;padding:4px 10px}
 /* The condition being worked on is gold; teal and red keep meaning opens and closes. */
-.wih{--gold:#f2c14e}
-.wih .vp.focusing .node.hot{overflow:visible;border:2px solid var(--gold)}
-.wih .vp.focusing .node.new::after{color:var(--gold)}
+:scope{--gold:#f2c14e}
+:scope .vp.focusing .node.hot{overflow:visible;border:2px solid var(--gold)}
+:scope .vp.focusing .node.new::after{color:var(--gold)}
 /* One column: label above, control across the full width. */
-.wih #sheet[data-view=condition]{max-height:58%}
-.wih #sheet[data-view=condition] .head{position:sticky;top:0;z-index:2;background:#26272c;min-height:40px}
-.wih #sheet[data-view=condition] :is(.setting,label){display:block;margin:8px 0 0;font-size:13px;opacity:1}
-.wih #sheet[data-view=condition] .choice{display:flex;flex-direction:row;flex-wrap:wrap;width:100%;gap:4px;margin-top:4px}
-.wih #sheet[data-view=condition] .choice button{flex:1 1 0;width:auto;min-width:max-content;min-height:36px;height:auto;justify-content:center}
-.wih #sheet[data-view=condition] .actions{margin-top:12px}
-.wih #sheet .commit:disabled{background:#3a3b41;color:#b9bac0}
+:scope #sheet[data-view=condition]{max-height:58%}
+:scope #sheet[data-view=condition] .head{position:sticky;top:0;z-index:2;background:#26272c;min-height:40px}
+:scope #sheet[data-view=condition] :is(.setting,label){display:block;margin:8px 0 0;font-size:13px;opacity:1}
+:scope #sheet[data-view=condition] .choice{display:flex;flex-direction:row;flex-wrap:wrap;width:100%;gap:4px;margin-top:4px}
+:scope #sheet[data-view=condition] .choice button{flex:1 1 0;width:auto;min-width:max-content;min-height:36px;height:auto;justify-content:center}
+:scope #sheet[data-view=condition] .actions{margin-top:12px}
+:scope #sheet .commit:disabled{background:#3a3b41;color:#b9bac0}
 
 /* Keep the comparison value beside the operator, even on a 320px screen. */
-.wih #sheet[data-view=condition] .row .choice{width:53%}
-.wih #sheet[data-view=condition] .row input{width:auto;flex:1 1 0}
-.wih #sheet[data-view=condition] .goes button{min-width:0;flex:1 1 120px;white-space:normal;overflow-wrap:anywhere}
-.wih #sheet .head{position:sticky;top:0;background:#25262c;z-index:2;box-shadow:0 -16px #25262c}
-.wih #sheet .head h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wih #sheet .field small{color:var(--gold);margin:0 0 0 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:48%}
-.wih #sheet .sechead{color:var(--c,var(--p-track));min-height:28px}
-.wih #sheet .cond{min-height:44px;overflow-wrap:anywhere;white-space:normal}
-.wih #sheet .cond svg{flex:none;color:#a8a9b5}
-.wih #sheet details{margin-top:10px;border-top:1px solid var(--line2)}
-.wih #sheet summary{cursor:pointer;padding:14px 0;font-weight:600;font-size:14px;color:#c5c6ce}
-.wih #sheet details .cond{padding:7px 0}
-.wih #sheet details .cond small{margin:0}
-.wih #sheet .notice{overflow-wrap:anywhere}
-.wih #sheet .notice:not(:empty){scroll-margin-block:72px}
-.wih #sheet[data-view=preview] .row:not(.head){flex-wrap:wrap}
+:scope #sheet[data-view=condition] .row .choice{width:53%}
+:scope #sheet[data-view=condition] .row input{width:auto;flex:1 1 0}
+:scope #sheet[data-view=condition] .goes button{min-width:0;flex:1 1 120px;white-space:normal;overflow-wrap:anywhere}
+:scope #sheet .head{position:sticky;top:0;background:#25262c;z-index:2;box-shadow:0 -16px #25262c}
+:scope #sheet .head h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:scope #sheet .field small{color:var(--gold);margin:0 0 0 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:48%}
+:scope #sheet .sechead{color:var(--c,var(--p-track));min-height:28px}
+:scope #sheet .cond{min-height:44px;overflow-wrap:anywhere;white-space:normal}
+:scope #sheet .cond svg{flex:none;color:#a8a9b5}
+:scope #sheet details{margin-top:10px;border-top:1px solid var(--line2)}
+:scope #sheet summary{cursor:pointer;padding:14px 0;font-weight:600;font-size:14px;color:#c5c6ce}
+:scope #sheet details .cond{padding:7px 0}
+:scope #sheet details .cond small{margin:0}
+:scope #sheet .notice{overflow-wrap:anywhere}
+:scope #sheet .notice:not(:empty){scroll-margin-block:72px}
 @media(max-height:500px){
-  .wih #sheet[data-view=condition] .actions{position:static}
-  .wih #sheet .head{position:static}
+  :scope #sheet[data-view=condition] .actions{position:static}
+  :scope #sheet .head{position:static}
 }
-.wih #sheet .gate .cond+.cond{border-top:1px solid var(--line2);border-radius:0}
-.wih #sheet[data-view=content] .head{background:#202126;box-shadow:none}
-.wih .vp.focusing .node{white-space:nowrap;text-overflow:ellipsis}
-.wih #sheet{scroll-padding-block:60px 70px}
+:scope #sheet .gate .cond+.cond{border-top:1px solid var(--line2);border-radius:0}
+:scope #sheet[data-view=content] .head{background:#202126;box-shadow:none}
+:scope .vp.focusing .node{white-space:nowrap;text-overflow:ellipsis}
+:scope #sheet{scroll-padding-block:60px 70px}
 @media(max-height:620px){
-  .wih #sheet[data-view=condition]{max-height:65%}
-  .wih #sheet[data-view=condition] .setting{margin-top:4px}
+  :scope #sheet[data-view=condition]{max-height:65%}
+  :scope #sheet[data-view=condition] .setting{margin-top:4px}
 }
 
 /* The gate's rail connects the conditions that share one memory setting. */
 .activation,.gate,.alternative{display:flex;align-items:center;gap:8px}
 .activation{font-size:13px;color:#c5c6ce;min-height:36px}
 .activation small{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wih #sheet button.switch{min-height:24px;padding:0;border-radius:12px}
-.wih #sheet button.switch::before{content:"";position:absolute;inset:-9px -4px}
+:scope #sheet button.switch{min-height:24px;padding:0;border-radius:12px}
+:scope #sheet button.switch::before{content:"";position:absolute;inset:-9px -4px}
 .gate{border-left:2px solid var(--c);padding-left:10px}
 .gate>div{flex:1;min-width:0}
-.wih #sheet .gate .cond{padding:4px 0;gap:4px}
+:scope #sheet .gate .cond{padding:4px 0;gap:4px}
 .gate em,.alternative{font-weight:500;font-size:12px;color:#acaebb;font-style:normal}
 .gate em{margin-right:3px}
 .alternative{height:24px}
 .alternative::after{content:"";height:1px;background:var(--line2);flex:1}
-.wih #sheet .gmode{flex:none;padding:0 9px;min-height:40px;font-size:13px;color:var(--c);background:color-mix(in srgb,var(--c) 8%,transparent)}
-.wih #sheet .params{margin-top:12px;padding:0;border-top:1px solid var(--line2);border-radius:0}
-.wih #sheet .params small{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
-.wih #sheet .params+details{margin-top:0}
-.wih #sheet[data-view=params]{max-height:82dvh}
-.wih #sheet .prm{padding:0 4px;text-align:left;border-radius:0;font-weight:400}
-.wih #sheet .prm em{max-width:56%;overflow-wrap:anywhere}
-.wih #sheet #groups summary{color:var(--accent)}
-.wih #sheet .delays{border:0;margin:0;padding:0 4px}
-.wih #sheet #groups .delays summary{color:var(--fg);font-weight:400}
-.wih #sheet .delays label{margin:0;display:flex;align-items:center;gap:12px;justify-content:space-between;font-size:14px;color:var(--fg)}
-.wih #sheet .delays input{width:78px;text-align:center}
-.wih #sheet .delays small{margin:0 0 10px}
+:scope #sheet .gmode{flex:none;padding:0 9px;min-height:40px;font-size:13px;color:var(--c);background:color-mix(in srgb,var(--c) 8%,transparent)}
+:scope #sheet .params{margin-top:12px;padding:0;border-top:1px solid var(--line2);border-radius:0}
+:scope #sheet .params small{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+:scope #sheet .params+details{margin-top:0}
+:scope #sheet[data-view=params]{max-height:82dvh}
+:scope #sheet .prm{padding:0 4px;text-align:left;border-radius:0;font-weight:400}
+:scope #sheet .prm em{max-width:56%;overflow-wrap:anywhere}
+:scope #sheet #groups summary{color:var(--accent)}
+:scope #sheet .delays{border:0;margin:0;padding:0 4px}
+:scope #sheet #groups .delays summary{color:var(--fg);font-weight:400}
+:scope #sheet .delays label{margin:0;display:flex;align-items:center;gap:12px;justify-content:space-between;font-size:14px;color:var(--fg)}
+:scope #sheet .delays input{width:78px;text-align:center}
+:scope #sheet .delays small{margin:0 0 10px}
 .vp.focusing .diamond{position:absolute;pointer-events:none;z-index:3;transform:translate(-50%,-50%) rotate(45deg);width:7px;height:7px;border-radius:1px;background:var(--p-track);box-shadow:0 0 0 2px var(--canvas)}
 
 /* Pack titles use the card sockets. Only the corner intercepts a pan. */
-main.wih{--pack:#bda7f5}
+:scope{--pack:#bda7f5}
 .pack-body{position:absolute;pointer-events:none;border:1.5px dashed #bda7f593;border-radius:16px;background:#ae90f90b;color:var(--pack);display:grid;place-items:center;font-size:14px}
 .pack-body.receiving{border:2px solid var(--pack);background:#ae90f92b;box-shadow:0 0 0 4px #ae90f91c}
 .pack-size{position:absolute;right:-12px;bottom:-12px;width:54px;height:54px;pointer-events:auto;touch-action:none;cursor:nwse-resize;display:grid;place-items:center;z-index:5}
 .pack-size:after{content:"";width:20px;height:20px;background:repeating-linear-gradient(-45deg,var(--pack) 0 2px,transparent 2px 6px);clip-path:polygon(100% 0,100% 100%,0 100%)}
 .vp .card.pack-title{text-align:center;--tone:var(--pack);background:#332e43;border-color:#9076c2}
-.vp .pack-title .t,.wih #sheet .pack-members .sechead,.wih #sheet .add-member{color:var(--pack)}
+.vp .pack-title .t,:scope #sheet .pack-members .sechead,:scope #sheet .add-member{color:var(--pack)}
 .vp .pack-title .t:before{content:"# ";opacity:.75}
 .vp .pack-title .k{color:#c6bbdf;justify-content:center}
-.wih #sheet .pack-members .cond span{flex:1}
-.wih #sheet .pack-members .leave{color:var(--muted);font-size:13px}
-.wih #sheet .pack-members .add-member{padding-left:0}
-.wih #sheet .pack-members>small{margin:0 0 10px}
-.wih .vp.focusing .node.mini-pack{color:var(--pack);border-color:#9076c2;background:#332e43}
-.wih .pchip[data-piece=pack]{--p-pack:var(--pack)}
-.wih #sheet[data-view=name] input{margin-top:6px;min-height:44px;font-size:16px}
+:scope #sheet .pack-members .cond span{flex:1}
+:scope #sheet .pack-members .leave{color:var(--muted);font-size:13px}
+:scope #sheet .pack-members .add-member{padding-left:0}
+:scope #sheet .pack-members>small{margin:0 0 10px}
+:scope .vp.focusing .node.mini-pack{color:var(--pack);border-color:#9076c2;background:#332e43}
+:scope .pchip[data-piece=pack]{--p-pack:var(--pack)}
+:scope #sheet[data-view=name] input{margin-top:6px;min-height:44px;font-size:16px}
 .vp .card.pack-title .t{display:block;padding-right:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vp .card.pack-title.keep{padding-inline:10px}
 .vp .pack-title.keep .t:before{content:none}
 .pack-body.blocked-size{border-color:var(--p-close)}
-.vp.testing [data-preview="closed"],.vp.testing [data-preview="off"]{opacity:.48}
-.vp.testing .card[data-preview="closed"] .t{text-decoration:line-through}
 
 /* V2 event cards reuse the editor's START and MOMENT silhouettes. */
 .vp .card.moment .states{gap:5px}
@@ -241,10 +229,10 @@ main.wih{--pack:#bda7f5}
 .vp .card.greet.keep{padding-left:12px}
 .vp .card.greet.keep .gicon{display:none}
 .vp .card.moment.keep .tag{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wih #sheet .phrases{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
-.wih #sheet .phrases span{background:#ffffff0c;border-radius:10px;padding:6px 10px;overflow-wrap:anywhere;font-size:14px}
-.wih #sheet[data-view=moment] textarea{resize:vertical;line-height:1.4}
-.wih #sheet[data-view=moment] label{margin-top:5px}
+:scope #sheet .phrases{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+:scope #sheet .phrases span{background:#ffffff0c;border-radius:10px;padding:6px 10px;overflow-wrap:anywhere;font-size:14px}
+:scope #sheet[data-view=moment] textarea{resize:vertical;line-height:1.4}
+:scope #sheet[data-view=moment] label{margin-top:5px}
 .vp .card.moment:not(.keep){padding-left:40px}
 .vp .card.moment.keep .gicon{display:none}
 .vp .card.moment.keep{padding-left:10px}
@@ -327,11 +315,9 @@ main.wih{--pack:#bda7f5}
 
 .active-field-label{position:absolute;transform:translateY(-100%);pointer-events:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent);font:600 11px/14px var(--sans)}
 
-#find{flex:1;min-width:40px;text-align:left}
-#find svg{flex:none}
-header{padding-inline:6px;gap:3px}
-#save{color:var(--p-open);font-weight:600}
 #sheet .row.sources button{flex:1;background:var(--surface);color:var(--tone)}
 #sheet .sources{margin-top:12px}
 #sheet .wide small{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 #sheet [hidden]{display:none!important}
+
+}

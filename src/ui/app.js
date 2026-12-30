@@ -4,7 +4,7 @@
 // clash; ST's theme variables still come through.
 import { createHistory, withHistory } from './history.js';
 import { createLoader } from './loader.js';
-import { buildModel, isMoment, rawConfig } from '../engine/model.js';
+import { buildModel, rawConfig } from '../engine/model.js';
 import { perf } from './perf.js';
 import { btn, html, createLayer, el, issueText, keyed } from './dom.js';
 import { ic } from './icons.js';
@@ -18,7 +18,7 @@ import { createDisposer } from './lifecycle.js';
 import { strategyColor } from './entry-page.js';
 import { keywordDrafts } from './keyword-drafts.js';
 import { createBookLinks } from './book-links.js';
-import { canvasBook, offCanvasMoments } from './canvas-graph.js';
+import { canvasBook } from './canvas-graph.js';
 import { canvasElementSig, canvasElements } from './canvas-sig.js';
 import { canvasMemory } from './canvas.js';
 import { bookEditor, packsOf, renamePack } from './pieces.js';
@@ -149,8 +149,9 @@ export function createApp(deps) {
     // also parks CSS motion, and `hide()` keeps it on while the host itself is hidden.
     const pageMotion = createPageMotion();
     let themeWatch = null;
-    let graphView;
-    function syncPaused() { graphView?.pause(pageMotion.hidden() || host.hidden); root.toggleAttribute('data-paused', pageMotion.hidden() || host.hidden); }
+    let heroShellView = null;
+    const graph = () => heroShellView?.graph();
+    function syncPaused() { graph()?.pause(pageMotion.hidden() || host.hidden); root.toggleAttribute('data-paused', pageMotion.hidden() || host.hidden); }
     syncPaused();
     life.add(pageMotion.listen(() => onPageChange()));
     // A page teardown or a phone switching apps runs before an input blurs: commit an unfinished keyword draft and
@@ -195,7 +196,6 @@ export function createApp(deps) {
     // Escape is Back while WI Hero is open, wherever the focus is (LAYOUT "Back").
     // Desktop keys (LAYOUT "Keys"): Ctrl K anywhere while WI Hero is open, the rest inside it.
     const onWindowKeys = e => {
-        if (graphView) return;
         if (destroyed || library.operationText?.() || !S.desk || host.hidden || e.defaultPrevented || e.key === 'Escape') return;
         if (document.querySelector('.popup[open], dialog[open]')) return;
         // In Hero mode a click on the list or the canvas can leave the focus on the page itself.
@@ -216,6 +216,7 @@ export function createApp(deps) {
             return;
         }
         if (!inside && !ctrlK) return;
+        if (S.mode === 'hero' && !ctrlK && !['?', ' '].includes(e.key) && !(e.shiftKey && e.code === 'Digit0')) return;
         const took = S.mode === 'hero' ? heroKey(e) : deskN.key(e);
         if (took) { e.preventDefault(); e.stopPropagation(); }
     };
@@ -281,7 +282,8 @@ export function createApp(deps) {
         const logic = config?.logic;
         return !hiddenIn(book).has(e.uid) && config?.moment !== true && !logic?.manifest && !logic?.pack && !logic?.moment;
     });
-    const momentsOf = (book, data) => entriesOf(data).filter(e => !hiddenIn(book).has(e.uid) && isMoment(e));
+    const olderBook = data => Object.values(data?.entries ?? {}).some(e => rawConfig(e) && !rawConfig(e).logic);
+    const momentsOf = (book, data) => entriesOf(data).filter(e => !hiddenIn(book).has(e.uid) && (rawConfig(e)?.logic?.moment || rawConfig(e)?.logic?.pack));
     const linkable = (book, data) => [...entriesShown(book, data), ...momentsOf(book, data)];
     /**
      * The small per-book summary the library keeps so Home never has to load a book just to show its count (M2).
@@ -365,20 +367,6 @@ export function createApp(deps) {
         const data = library.peek(book);
         if (data) {
             if (open) library.seen(book);
-            const record = bookSettings(settings, book);
-            const mem = canvasMemory(record);
-            const orphaned = offCanvasMoments(data, mem, library.bookVersion(book));
-            if (orphaned.length) {
-                library.change(book, d => {
-                    for (const e of orphaned) {
-                        const key = cardKey(e);
-                        removeEntry(d, e.uid);
-                        delete mem.cards[key];
-                        if (record.folders) delete record.folders[key];
-                    }
-                }, { quiet: true });
-                saveSettings();
-            }
             return data;
         }
         if (!waiting.has(book) && !loadFailed.has(book)) {
@@ -538,6 +526,7 @@ export function createApp(deps) {
         root.dataset.mode = S.mode;
         shape();
         if (S.mode === 'hero') { cancelCounts(); renderHero(); return; }
+        heroShellView?.unmount();
         if (S.desk) { cancelCounts(); renderTabs(); deskN.render(); return; }
         renderTabs();
         const p = page();
@@ -785,7 +774,6 @@ export function createApp(deps) {
 
     /** Back (Android) and Escape: sheet → search → selection → the tab's history → close the tab → close the editor. */
     function back() {
-        if (graphView) { graphView.back(); return true; }
         if (S.desk && S.mode === 'normal') return deskN.back();
         if (layer.isOpen()) { layer.close(); return true; }
         if (S.mode === 'hero') return heroBack();
@@ -1026,8 +1014,8 @@ export function createApp(deps) {
     }
     // Built on first use: some of what it uses is defined further down this closure. The wrappers keep the names
     // callable from anywhere above, as the functions were.
-    let heroShellView = null;
     const heroShell = () => (heroShellView ??= createHeroShell({
+        olderBook, template: deps.entryTemplate, active: openCharacter, greetingFp,
         newBookHere: () => heroNewBook(), importHere: () => heroImport(), H, S, barApi, barTap, barShaping, barShapeSet, bookPicker, chatGreetings, ctx, deskCanvas, deskColumns, deskSettings, entryFolder,
         heroBackDesk, heroInspector, heroPanel, hiddenIn, hide, hooks, inspect, inspectorFor, dropInspector, layer, library,
         loadingNote, lassoFor, listShown, main, modelOf, need, packSheet, renamePackAsk, panelState, placePicker, render: () => render(), renderEntry,
@@ -1088,6 +1076,7 @@ export function createApp(deps) {
     const renderPreviewTab = () => preview().renderPreviewTab();
     let heroPanelView = null;
     const panelView = () => (heroPanelView ??= createHeroPanel({
+        graph, olderBook,
         S, H, main, root, layer, library, settings, saveSettings, render: () => render(), canvas: () => heroCanvas(),
         listShown: () => listShown(), deskSettings, deskColumns, createEntry, entriesShown, momentsOf, sortBy: () => sortBy(),
         entryFolder, chatGreetings, linkText, showOnCanvas, onCanvas: onHeroCanvas, inspect, openHeroTab, bookPicker, heroBookMenu, deleteEntries, folderSheet,
@@ -1117,7 +1106,7 @@ export function createApp(deps) {
             sh.append(layer.opt('Import a file…', () => { layer.close(); heroImport(); }, { icon: 'import', explain: { key: 'blocked.file', title: 'Import a file', text: 'Reads a lorebook file into a new book.' } }));
             sh.append(el('div', 'div'));
             for (const n of visibleNames()) {
-                sh.append(layer.opt(n, () => { layer.close(); open(n); }, { cur: n === H.book, icon: 'book', val: library.isGlobal(n) ? 'Global' : linkText(n) || undefined, explain: { key: 'nav.open', title: n, text: `Looks at ${n} on the canvas. Nothing is changed.` } }));
+                sh.append(layer.opt(n, () => { layer.close(); open(n); }, { cur: n === H.book, icon: 'book', val: olderBook(library.peek(n)) ? '⚠ Not Logic V2' : library.isGlobal(n) ? 'Global' : linkText(n) || undefined, explain: { key: 'nav.open', title: n, text: `Looks at ${n} on the canvas. Nothing is changed.` } }));
             }
         });
     }
@@ -1224,10 +1213,27 @@ export function createApp(deps) {
         nickname: (book, avatar, n, fp) => greetings().nickname(book, avatar, n, fp),
     }));
     function dropInspector(...a) { return heroInsp().dropInspector(...a); }
-    function inspect(...a) { return heroInsp().inspect(...a); }
+    function revealCard(book, key, inspect) {
+        if (H.explain && !onHeroCanvas(book, key)) return;
+        if (S.mode !== 'hero') {
+            leave();
+            resetGreetView();
+            S.mode = 'hero';
+            S.select = S.search = null;
+        }
+        H.panel = false;
+        if (graph()?.book !== book || H.active !== 'canvas') {
+            H.book = book;
+            H.active = 'canvas';
+            render();
+        }
+        panelState();
+        graph()?.place(key, null, inspect);
+    }
+    function inspect(book, key) { revealCard(book, key, true); }
     function inspectorFor(...a) { return heroInsp().inspectorFor(...a); }
-    function showOnCanvas(...a) { return heroInsp().showOnCanvas(...a); }
-    function onHeroCanvas(...a) { return heroInsp().onCanvas(...a); }
+    function showOnCanvas(book, key) { revealCard(book, key, false); }
+    function onHeroCanvas(book, key) { return graph()?.book === book && graph().has(key); }
 
     /** The mode switch at the top of the ☰ menu: tap once to arm it, again to switch (LAYOUT "Modes"). */
     function modeButton(sh) {
@@ -1278,7 +1284,7 @@ export function createApp(deps) {
             }, { explain: { key: 'book.global', title: 'Active globally' } });
             sh.append(layer.opt('Linked to', () => linksSheet(book), { val: `${linkText(book) || 'Nothing'} ›`, explain: { key: 'menu.links' } }));
             exportBookItem(sh, book);
-            sh.append(layer.opt('Switch book', bookPicker, { val: `${book} ›`, explain: { key: 'menu.bookPicker' } }));
+            sh.append(layer.opt('Switch book', bookPicker, { val: `${book}${olderBook(library.peek(book)) ? ' ⚠ Not Logic V2' : ''} ›`, explain: { key: 'menu.bookPicker' } }));
             const data = library.peek(book);
             if (data) {
                 const issues = modelOf(book, data).issues;
@@ -1292,17 +1298,12 @@ export function createApp(deps) {
         sh.append(layer.opt('Guide', () => { layer.close(); openGuide(null); }, { icon: 'help', val: '›', explain: { key: 'menu.guide' } }));
         sh.append(layer.opt('Patch notes', () => { layer.close(); openPatchNotes(layer); }, { icon: 'entry', val: notesVersion, explain: { key: 'menu.notes' } }));
         sh.append(el('div', 'lbl', 'Canvas'));
-        sh.append(layer.opt('Tidy layout', () => {
-            layer.close();
-            if (H.active !== 'canvas') { H.active = 'canvas'; render(); }
-            tidyNow();
-        }, { icon: 'tidy', val: S.desk ? 'T' : undefined, explain: { key: 'shell.tidy' } }));
+        if (graph()) sh.append(layer.opt('Find card', () => { layer.close(); graph().directory(); }, { icon: 'search' }));
         // A trackpad pans with two fingers when the wheel scrolls; Ctrl+wheel and a pinch zoom either way.
         if (S.desk) {
             menus().choiceRow(sh, 'Mouse wheel', [['zoom', 'Zoom', 'Node-editor style: two fingers on a trackpad zoom'], ['scroll', 'Scroll', 'For a trackpad: two fingers pan, pinch or Ctrl+wheel zooms']],
                 deskSettings().wheel === 'scroll' ? 'scroll' : 'zoom', k => { deskSettings().wheel = k; saveSettings(); });
         }
-        switchRow(sh, 'Legend', H.legend, v => { H.legend = v; render(); });
         switchRow(sh, 'Show chat state', H.chatState, v => { H.chatState = v; render(); }, { sub: library.chatOpen() ? 'The open chat, at its latest message' : 'Open a chat to see it' });
         if (!S.desk) {
             sh.append(el('div', 'lbl', 'Entry list'));
@@ -1327,49 +1328,7 @@ export function createApp(deps) {
     // Built on first use: some of what they use is defined further down this closure. The wrappers keep the names
     // callable from anywhere above, as the functions were.
     let menusView = null;
-    async function openGraph(book) {
-        if (graphView || !book || !library.peek(book)) return;
-        layer.close();
-        flushDrafts();
-        const panel = el('div', 'v2-editor');
-        const view = panel.attachShadow({ mode: 'open' });
-        view.innerHTML = '<main class="wih"><header><button id="brand" aria-label="Back to book"></button><button id="find" aria-label="Find entry or tracker settings"><strong></strong></button>' +
-            '<button id="add" aria-label="New entry">＋</button><button id="undo" aria-label="Undo"></button>' +
-            '<button id="preview">Preview</button><button id="save">Save</button></header>' +
-            '<div class="vp"></div><section id="sheet" hidden></section><div class="layer"></div><div class="toast" role="status"></div></main>';
-        const css = document.createElement('link');
-        css.rel = 'stylesheet';
-        css.href = new URL('./v2/editor.css', import.meta.url).href;
-        const loaded = new Promise((resolve, reject) => {
-            css.onload = resolve;
-            css.onerror = () => reject(Error('Could not load graph styles'));
-        });
-        view.prepend(css);
-        panel.style.visibility = 'hidden';
-        shadow.append(panel);
-        try {
-            const [{ mountGraph }] = await Promise.all([import('./v2/editor.js'), loaded]);
-            if (destroyed || host.hidden || currentBook() !== book || graphView) return panel.remove();
-            const exit = () => {
-                graphView.dispose();
-                graphView = null;
-                panel.remove();
-                root.inert = false;
-                library.flush(book).catch(() => {});
-                render();
-            };
-            graphView = mountGraph(view, { book, library, history: undoHistory, prefs: () => bookSettings(settings, book),
-                template: deps.entryTemplate, saveSettings, ctx, active: openCharacter, greetingFp, exit });
-            root.inert = true;
-            panel.style.visibility = '';
-        } catch (e) {
-            panel.remove();
-            console.error('WI Hero graph', e);
-            layer.toast(e.message);
-        }
-    }
     const menus = () => (menusView ??= createMenus({
-        openGraph,
         H, S, back, check, defaultsSheet, defaultsSummary, deleteBooks, deleteEntries, deskSettings, entryFolder, heroMenu, hiddenIn, inspect, layer, leave, library, main, modeButton, modelOf, newEntry, openIn, onCanvas: onHeroCanvas, page, render: () => render(), saveSettings, settings, showOnCanvas, snapshots, sortBy, tab, toggle, visibleNames,
         bookLinks,
     }));
@@ -1456,7 +1415,6 @@ export function createApp(deps) {
      * readable after it; only a fresh page makes a new editor.
      */
     function destroy() {
-        graphView?.dispose();
         if (destroyed) return;
         keywordDrafts.flush();
         destroyed = true;

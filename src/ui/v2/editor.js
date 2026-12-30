@@ -1,36 +1,44 @@
+import { stateForScan } from '../../engine/turn.js';
 import { createLinkEngine } from '../../link-engine/index.js';
 import { mountPieceBar, disposePieceBar, BAR } from '../piecebar.js';
 import { mountCanvas } from '../canvas.js';
 import { canvasBook, LR, CW, CH } from '../canvas-graph.js';
-import { createLayer, swEl } from '../dom.js';
+import { swEl } from '../dom.js';
 import { editParam, paramRow } from '../entry-page.js';
-import { openNote } from './note.js';
 import { catalogue, readGraph, stageGraph, freshId } from './book.js';
-import { openingGreeting } from '../../chat-state.js';
 import { PARAMS, STRATEGY_NAME, paramChanged, paramText, paramValue, setParam, strategyOf } from '../data.js';
 import { openBuilder } from '../tracker-ui.js';
 import { ensureManifest, writeConfig } from '../../book.js';
 import { ic } from '../icons.js';
 import { buildModel, rawConfig } from '../../engine/model.js';
-import { stateForScan } from '../../engine/turn.js';
-import { decision, advanceLogic, scanLogic } from '../../engine/logic.js';
 
-const pieces = BAR.filter(p => ['opens', 'closes', 'pack', 'tracker', 'moment'].includes(p.k));
-pieces.push({ k: 'greeting', label: 'Greeting', c: 'open' });
+const pieces = ['opens', 'closes', 'pack', 'moment', 'tracker'].map(k => BAR.find(p => p.k === k));
 const ports = { gin: 'left', cin: 'left', gout: 'right', cout: 'right' };
 
-export function mountGraph(root, { book, library, history, prefs, template, saveSettings, ctx, active, greetingFp, exit }) {
+export function mountGraph(root, { book, library, history, prefs, template, saveSettings, ctx, active, greetingFp, layer, changed, undo, noteTab, greetings, explaining, wheel }) {
     const $ = s => root.querySelector(s);
-    const main = $('main');
+    const main = root;
     main.toggleAttribute('data-touch', navigator.maxTouchPoints > 0);
     const openingOptions = { get activeAvatar() { return active()?.avatar ?? null; }, greetingFp, get user() { return ctx().name1; } };
-    let startGreeting;
+
     let openings = catalogue(ctx().characters ?? []);
-    let data = library.peek(book);
+    const data = library.peek(book);
     let version = library.bookVersion(book);
     let { rules, taken, cards } = readGraph(data, openings, prefs().v2);
     let ids = Object.keys(rules);
     const names = Object.create(null);
+    const byUid = new Map();
+    function greetingTitle(r) {
+        const ref = r.opening.ref;
+        const nick = prefs().greetingNames?.[ref.char]?.[ref.greeting];
+        return nick && nick.fp === ref.fp ? nick.name : r.opening.label;
+    }
+    function refreshTitles() {
+        if (ids.some(id => rules[id].opening && names[id] !== greetingTitle(rules[id]))) {
+            home();
+            draw();
+        }
+    }
     const memory = { placed: true, cards, camera: prefs().v2Camera ?? { x: 12, y: 20, zoom: Math.min(1, main.clientWidth / 360) } };
     const stale = () => data !== library.peek(book) || version !== library.bookVersion(book);
     function entries(next) {
@@ -48,7 +56,6 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         });
     }
     const sheet = $('#sheet');
-    const layer = createLayer($('.layer'), $('.toast'));
     const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
     const upper = s => s[0].toUpperCase() + s.slice(1);
     const key = k => k.replace(/^(id|pack):/, '');
@@ -77,7 +84,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         return list;
     }
-    let target, mode = 'when', draft, live, page, test = '', graph;
+    let target, mode = 'when', draft, live, page, graph;
     const vp = $('.vp');
     const fieldOf = ref => rules[ref.id].fields?.find(f => f.id === ref.field);
     const caption = ref => ref.field ? fieldOf(ref).label + ' ' + ({ '>=': '≥', '<=': '≤' }[ref.op] ?? ref.op ?? '=') + ' ' + (ref.value ?? '…') : upper(ref.state);
@@ -87,7 +94,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     for (const c of Object.values(memory.cards)) c.ports = { ...ports };
     const canvas = mountCanvas(vp, {
         dir: LR,
-        book: () => ({ m: graph, memory }), save() { prefs().v2Camera = memory.camera; saveSettings(); }, explaining: () => false,
+        book: () => ({ m: graph, memory }), save() { prefs().v2Camera = memory.camera; saveSettings(); }, explaining, wheel,
         open: k => inspect(key(k)), tapEmpty: home, holdEmpty: home, undo, toast() {},
         tapTarget(hit, point) {
             if (eventPiece(armed) && point) {
@@ -117,8 +124,12 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     });
     function draw() {
         ids = Object.keys(rules);
-        for (const id of packs()) names[id] = rules[id].frame.name;
-        for (const id of ids) if (rules[id].label && !rules[id].pack) names[id] = rules[id].label;
+        byUid.clear();
+        for (const id of ids) {
+            const r = rules[id];
+            if (r.uid != null) byUid.set(String(r.uid), id);
+            names[id] = r.opening ? greetingTitle(r) : r.pack ? r.frame.name : r.label;
+        }
         graph = canvasBook({ entries: drawingEntries() });
         for (const node of graph.E) {
             const r = rules[key(node.id)];
@@ -127,9 +138,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         canvas.render();
         const empty = vp.querySelector('.cv-empty p');
-        if (empty) empty.textContent = 'Tap + to add a note, or place a pack or Moment below. Legacy pieces stay in Hero mode.';
+        if (empty) empty.textContent = 'Open the entry panel to add a note or greeting, or place a pack or Moment below.';
         decorate(); // wires must exist before a focus view moves a card
-        $('#undo').disabled = !history.canUndo(book);
     }
     function highlight() {
         for (const card of vp.querySelectorAll('.card')) {
@@ -236,7 +246,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     function save(next, cards = structuredClone(memory.cards), configure) {
         if (stale()) {
             memory.cards = cards;
-            layer.toast('The book changed elsewhere. Reopen Logic V2 to load it.');
+            layer.toast('The book changed elsewhere. Return to the canvas to reload it.');
             return false;
         }
         const config = prefs();
@@ -268,17 +278,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         draw();
         if (reopen) inspect(reopen, true);
         else home();
+        changed();
         return true;
-    }
-    function undo() {
-        if (stale() || !history.undo(book)) return layer.toast('Reopen the graph to see the latest book.');
-        unfocus();
-        data = library.peek(book);
-        version = library.bookVersion(book);
-        ({ rules, taken, cards: memory.cards } = readGraph(data, openings, prefs().v2));
-        for (const c of Object.values(memory.cards)) c.ports = { ...ports };
-        draw();
-        home();
     }
     const button = (action, text, cls = '', label = '') => '<button style="--tone:' + (tones[action.split('/')[1]] ?? (action.startsWith('tracker') ? tones.field : 'inherit')) + '" data-action="' + esc(action) + '" class="' + cls + '"' + (label ? ' aria-label="' + label + '"' : '') + '>' + text + '</button>';
     const row = (action, icon, title, detail = '') => button(action, ic(icon) + '<span>' + title + (detail ? '<small>' + esc(detail) + '</small>' : '') + '</span>' + ic('right', 's'), 'wide');
@@ -287,7 +288,6 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     function show(view, title, body, tone = 'when', back = true) {
         sheet.hidden = false;
         page = view;
-        vp.classList.toggle('testing', view === 'preview');
         sheet.dataset.view = view;
         sheetPress = null;
         sheet.style.setProperty('--tone', tones[tone]);
@@ -301,7 +301,6 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         canvas.overlay(null);
         target = source = selected = armed = null;
         page = 'home';
-        vp.classList.remove('testing');
         expanded = false;
         inspectorScroll = 0;
         returnTo = null;
@@ -425,25 +424,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         expanded = !!sheet.querySelector('details[open]');
     }
     function editNote(trackers, focus) {
-        const id = target;
-        // Existing masks and aliases have no controls here, but their field
-        // references must also prevent conversion to plain prose.
-        const uses = field => ids.filter(k => {
-            const owner = rules[k];
-            const gates = [owner.when, owner.until, ...(owner.aliases ?? []).map(a => a.when), ...(owner.masks ?? []).map(m => m.when)];
-            return gates.some(g => refs(g).some(ref => ref.id === id && ref.field === field)) ||
-                (k === id && owner.masks?.some(m => m.content?.includes('{{field:' + field + '}}')));
-        }).map(k => names[k]);
-        openNote(main, rules[id], {
-            book, name: names[id], trackers, focus,
-            reserved: ids.filter(k => k !== id).flatMap(k => rules[k].fields?.map(f => f.label) ?? []),
-            links: uses,
-            cancel() { if (page === 'home') home(); },
-            done(note) {
-                returnTo = id;
-                return save({ ...rules, [id]: note });
-            },
-        });
+        noteTab(book, rules[target].uid, null, { trackers, focus });
     }
     function removeCondition(config, kind, index) {
         let n = Number(index);
@@ -568,53 +549,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         b.disabled = !!missing;
         b.innerHTML = missing || b.dataset.label;
     }
-    const turns = [];
-    let simulation;
-    function restart() {
-        startGreeting = openingGreeting(ctx().chat, active());
-        const model = buildModel(entries(rules), openingOptions);
-        simulation = { model, state: stateForScan([], model, { greeting: startGreeting }), chat: [] };
-        for (const mes of turns) endTurn(mes);
-    }
-    function endTurn(mes) {
-        const { model, state, chat } = simulation;
-        chat.push({ is_user: true, mes });
-        scanLogic(state, model, chat, chat.length - 2, startGreeting);
-        chat.push({ is_user: false, mes: '' });
-        advanceLogic(state, model, chat.at(-1), chat.length - 1);
-    }
-    function preview() {
-        target = null;
-        restart();
-        show('preview', 'Test a message', '<small>End turn counts one empty reply. Reset starts over.</small><label>User message<input id="message" value="' + esc(test) +
-            '"></label><div class="row">' + button('step', 'End turn', 'sub') + button('clear', 'Reset', 'sub') + '</div><small id="count"></small><div id="results"></div>', 'field', false);
-        check();
-    }
-    function check() {
-        const { model, chat } = simulation;
-        const state = structuredClone(simulation.state);
-        if (test) {
-            chat.push({ is_user: true, mes: test });
-            scanLogic(state, model, chat, chat.length - 2, startGreeting);
-            chat.pop();
-        }
-        $('#count').textContent = 'Completed replies: ' + turns.length;
-
-        $('#results').innerHTML = ids.filter(id => !rules[id].opening).map(id => {
-            const status = decision(model.nodes.get(book + '/' + id), state).status;
-            cardOf(id).dataset.preview = status;
-            if (rules[id].pack) bodyOf(id).dataset.preview = status;
-            const detail = Object.keys(modes).filter(m => rules[id][m]).map(m =>
-                modes[m] + ' ' + rows(rules[id][m]).map(group => group.map(describe).join(' and ')).join(' or '));
-            if (rules[id].delay) detail.push(delayLabel(rules[id].delay));
-            const parent = rules[id].parent;
-            if (parent) detail.unshift(names[parent] + ' · ' + upper(decision(model.nodes.get(book + '/' + parent), state).status));
-            const happened = rules[id].moment && state.logic[book + '/' + id]?.occurred !== undefined;
-            return row('inspect/' + id, rules[id].pack ? 'tag' : rules[id].moment ? 'spark' : 'entry', esc(names[id]) + ' · ' + (happened ? 'Happened' : upper(status)), detail.join(' · '));
-        }).join('');
-    }
     sheet.oninput = e => {
-        if (e.target.id === 'message') { test = e.target.value; check(); }
         if (e.target.id === 'value') { draft.value = e.target.value; $('.notice').textContent = ''; ready(); }
     };
     // A drag on the canvas can suppress the next synthesized touch click in Chrome.
@@ -649,7 +584,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         if (!action) return;
         const [cmd, v, m, index] = action.split('/');
         if (page === 'inspect') rememberInspector();
-        const next = ['create','packname','saveparams','gatemode','remove','apply','time'].includes(cmd) ? structuredClone(rules) : null;
+        const next = ['packname','saveparams','gatemode','remove','apply','time'].includes(cmd) ? structuredClone(rules) : null;
         switch (cmd) {
             case 'home': return home();
             case 'find':
@@ -674,19 +609,6 @@ export function mountGraph(root, { book, library, history, prefs, template, save
                 else delete next[target].delay;
                 returnTo = target;
                 return save(next);
-            }
-            case 'create': {
-                const label = $('#entry-name').value.trim();
-                if (!label) return warn('Enter a name.');
-                const id = freshId(taken, 'entry');
-                const cards = structuredClone(memory.cards);
-                const y = ids.reduce((bottom, k) => Math.max(bottom, pos(k).y + (rules[k].frame?.h ?? CH) + 82), 16);
-                memory.cards['id:' + id] = { x: 90, y, placed: true, ports: { ...ports } };
-                next[id] = { label, entry: { keys: [], text: '' } };
-                save(next, cards);
-                if (!rules[id]) return;
-                canvas.centerOn('id:' + id, false);
-                return inspect(id);
             }
             case 'back': return inspect(returnTo ?? target, true);
             case 'editmoment': return momentForm(target);
@@ -737,46 +659,27 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             }
             case 'op': draft.op = v; return condition();
             case 'tracker': return editNote(true, v);
-            case 'step': case 'clear':
-                if (cmd === 'step') { turns.push(test); endTurn(test); }
-                if (cmd === 'clear') { turns.length = 0; restart(); }
-                test = '';
-                $('#message').value = test;
-                return check();
         }
     };
-    $('#brand').innerHTML = ic('left');
-    $('#brand').onclick = exit;
-    $('#find').insertAdjacentHTML('afterbegin', ic('search'));
-    $('#find').onclick = directory;
-    $('header strong').textContent = book;
-    $('#save').onclick = async () => {
-        try {
-            await library.flush(book);
-            layer.toast(stale() ? 'Outside change detected. Reopen the graph.' : 'Book saved');
-        } catch { layer.toast('Save failed. Edits kept locally. Tap Save to retry.'); }
-    };
-    $('#add').onclick = () => {
+    function create(label) {
         home();
-        show('new', 'New entry', '<label>Name<input id="entry-name"></label><div class="notice"></div>' +
-            button('create', 'Create entry', 'commit'), 'when', false);
-        $('#entry-name').focus();
-    };
-    $('#undo').innerHTML = ic('undo');
-    $('#undo').onclick = undo;
-    $('#preview').onclick = () => { home(); preview(); };
+        const next = structuredClone(rules);
+        const id = freshId(taken, 'entry');
+        const cards = structuredClone(memory.cards);
+        const y = ids.reduce((bottom, k) => Math.max(bottom, pos(k).y + (rules[k].frame?.h ?? CH) + 82), 16);
+        memory.cards['id:' + id] = { x: 90, y, placed: true, ports: { ...ports } };
+        next[id] = { label, entry: { keys: [], text: '' } };
+        save(next, cards);
+        if (!rules[id]) return;
+        canvas.centerOn('id:' + id, false);
+        return inspect(id);
+    }
 
     const B = {};
     function bar() {
         if (!B.pbar || B.pbar.node.classList.contains('folded') !== folded) mountPieceBar({ main, root, B, canvas, book, pieces, folded: () => folded,
             setFolded(v) { folded = v; }, render: home });
         for (const chip of main.querySelectorAll('.pchip')) {
-            chip.disabled = !['opens', 'closes', 'tracker', 'pack', 'moment', 'greeting'].includes(chip.dataset.piece);
-            if (chip.dataset.piece === 'greeting' && !chip.dataset.ready) {
-                chip.style.setProperty('--c', tones.when);
-                chip.innerHTML = ic('chat') + '<span>Greeting</span>';
-                chip.dataset.ready = '1';
-            }
             const on = chip.dataset.piece === armed;
             chip.classList.toggle('armed', on);
             chip.setAttribute('aria-pressed', String(on));
@@ -1182,7 +1085,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     // While focused the canvas does not pan: a tap on a name recenters, a tap on empty space closes.
     // Only a press that STARTED in the focus view counts: the tap that opened it still has a click coming.
     let downOn = null;
-    $('main').addEventListener('pointerdown', e => {
+    main.addEventListener('pointerdown', e => {
         downOn = inFocus() && vp.contains(e.target) ? e.target.closest('.node') ?? e.target : null;
         if (downOn) e.stopPropagation();
     }, true);
@@ -1198,15 +1101,14 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     }, { capture: true, passive: false });
     const speakers = { any: 'Anyone', user: 'User', char: 'Character' };
     const ordinary = id => !rules[id].pack && !rules[id].moment && !rules[id].opening;
-    const eventPiece = piece => piece === 'moment' || piece === 'greeting';
+    const eventPiece = piece => piece === 'moment';
     let pendingEvent;
     function startEvent(piece, point, receiver) {
         if (!point) return home();
         if (receiver && rules[receiver].opening) return banner('Choose a destination or empty space.');
         home();
         pendingEvent = { point, receiver };
-        if (piece === 'moment') momentForm();
-        else greetingForm();
+        momentForm();
     }
     function momentForm(id) {
         const r = rules[id];
@@ -1576,12 +1478,48 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     vp.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('blur', clearHold);
 
+    function resolve(k) {
+        if (k.startsWith('uid:')) return byUid.get(k.slice(4));
+        if (!k.startsWith('greet:')) return Object.hasOwn(rules, key(k)) ? key(k) : null;
+        const g = greetings().find(g => g.key === k);
+        return ids.find(id => {
+            const ref = rules[id].opening?.ref;
+            return ref && g && ref.char === g.ref.char && ref.greeting === g.ref.greeting &&
+                (ref.fp == null || String(ref.fp) === String(g.fp));
+        });
+    }
+    function place(k, at, show) {
+        home();
+        let id = resolve(k);
+        if (!id) {
+            const g = greetings().find(g => g.key === k);
+            if (!g) return layer.toast('This entry does not use Logic V2.');
+            const rect = vp.getBoundingClientRect();
+            const p = canvas.pointAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            const spot = nearby(at ?? { x:p.x - CW/2, y:p.y - CH/2 }, point =>
+                !ids.some(k => overlaps(cardBox(point), rules[k].pack ? bounds(k) : cardBox(pos(k)))));
+            if (!spot) return layer.toast('Make room for this greeting.');
+            id = freshId(taken, 'opening');
+            const old = structuredClone(memory.cards);
+            memory.cards['id:' + id] = { ...spot, placed:true, ports:{ ...ports } };
+            const opening = { label:g.canonical, ref:g.ref, text:g.full };
+            if (!save({ ...rules, [id]: { label:g.title, opening } }, old)) return;
+        } else if (at) {
+            const old = structuredClone(memory.cards);
+            const dx = at.x - pos(id).x, dy = at.y - pos(id).y;
+            for (const child of members(id)) { pos(child).x += dx; pos(child).y += dy; }
+            Object.assign(pos(id), at);
+            finishMove(id, old, ordinary(id) && packAt(at));
+        }
+        if (!at) canvas.centerOn('id:' + id, false);
+        if (show) inspect(id);
+    }
     return {
+        canvas, book, stale, refreshTitles, directory, create, place, resolve, has: k => !!resolve(k),
         back() {
-            if ($('.note-tab')) $('.note-tab').back();
-            else if (layer.isOpen()) layer.close();
-            else if (page !== 'home' || armed) home();
-            else exit();
+            if (page === 'home' && !armed) return false;
+            home();
+            return true;
         },
         pause(hidden) {
             main.toggleAttribute('data-paused', hidden);
@@ -1589,7 +1527,6 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             else canvas.resume();
         },
         dispose() {
-            $('.note-tab')?.dispose();
             resize.disconnect();
             redraw.disconnect();
             reposition.disconnect();
@@ -1599,7 +1536,6 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             window.removeEventListener('blur', clearHold);
             disposePieceBar(B);
             canvas.dispose();
-            layer.dispose();
         },
     };
 }

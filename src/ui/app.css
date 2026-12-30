@@ -1,3 +1,4 @@
+@import "./v2/editor.css";
 /* WI Hero editor (inside its shadow root). Tokens read SillyTavern's SmartTheme variables (VISUAL 2), so the
    editor follows the user's theme; surfaces are the theme's blur tint with the text color mixed over it, which
    works for light and dark themes alike. Piece and strategy colors are WI Hero's own (D22). */
