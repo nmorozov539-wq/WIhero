@@ -5,6 +5,22 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
+        version: '0.50.0',
+        date: '2026-12-29',
+        groups: [
+            {
+                title: 'Logic V2 test build',
+                items: [
+                    'Open a book and choose Logic V2 from the menu. Tap a card to edit its rules or its note.',
+                    'Connect a Moment or a character greeting to a scene. Pack members inherit the scene’s restrictions and can have their own requirements.',
+                    'Choose Once met or While true for each group. All opening groups share one reply delay.',
+                    'Turn words in a note into tracker fields. Waiting pauses writes and comparisons until the entry opens again.',
+                    'Tap the book name to find a card or set tracker instructions. Save retries any unconfirmed edits.',
+                ],
+            },
+        ],
+    },
+    {
         version: '0.49.1',
         date: '2026-12-19',
         groups: [

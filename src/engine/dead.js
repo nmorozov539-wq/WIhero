@@ -16,6 +16,8 @@
  */
 export function deadBranches(model, entries) {
     const { nodes, switches } = model;
+    // V2 validates state dependencies in compileLogic, independently of firing.
+    const legacy = [...nodes.values()].filter(n => n.logic === undefined);
     const entryOf = new Map((entries ?? []).map(e => [`${e.world}.${e.uid}`, e]));
     const switchOf = new Map(); // path key → fork key
     for (const s of switches) for (const p of s.paths) switchOf.set(p, s.fork);
@@ -70,7 +72,7 @@ export function deadBranches(model, entries) {
     const fireOk = node => !node.blocked && triggered(node) && (node.glue?.mode !== 'ride' || can.has(node.glue.host)) && opensOk(node);
     for (let changed = true; changed;) {
         changed = false;
-        for (const node of nodes.values()) {
+        for (const node of legacy) {
             if (!can.has(node.key) && fireOk(node)) { can.add(node.key); changed = true; }
         }
     }
@@ -93,7 +95,7 @@ export function deadBranches(model, entries) {
     const rowText = row => JSON.stringify(row.raw);
 
     const out = [];
-    for (const node of nodes.values()) {
+    for (const node of legacy) {
         if (node.blocked) continue;
         const reasons = [];
         const dead = !can.has(node.key);

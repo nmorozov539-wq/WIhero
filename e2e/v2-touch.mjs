@@ -1,0 +1,97 @@
+import { createRequire } from 'node:module';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const ROOT = new URL('..', import.meta.url).pathname;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const server = http.createServer((req, res) => {
+    const file = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${server.address().port}/e2e/desktop/harness.html`;
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+const page = await browser.newPage({ viewport: { width:390, height:844 }, hasTouch:true, isMobile:true });
+const errors = [];
+page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
+page.setDefaultTimeout(4500);
+const ui = page.locator('#wihero-editor .v2-editor');
+const tap = selector => ui.locator(selector).tap();
+const act = name => tap('[data-action="' + name + '"]');
+const card = id => tap('.card[data-id="id:' + id + '"]');
+const piece = k => tap('[data-piece="' + k + '"]');
+const read = () => page.evaluate(() => Object.values(wihero.library.peek('New graph').entries));
+try {
+    await page.goto(BASE + '?reset');
+    await page.waitForFunction(() => window.wihero?.app);
+    await page.evaluate(async () => {
+        await wihero.library.create('New graph');
+        await wihero.library.get('New graph');
+        wihero.app.openBook('New graph');
+    });
+    await page.locator('#wihero-editor .tabbar .iconbtn').first().tap();
+    await page.locator('#wihero-editor .opt').filter({ hasText:'Logic V2' }).tap();
+    await tap('#add');
+    await ui.locator('#entry-name').fill('Stage');
+    await act('create');
+    await act('params');
+    await tap('.delays summary');
+    await ui.locator('#native-delay').fill('4');
+    await ui.locator('#delay').fill('2');
+    await act('saveparams');
+    await act('home');
+    await piece('pack');
+    await card('entry1');
+    await ui.locator('#pack-name').fill('Show');
+    await act('packname');
+    await act('home');
+    await piece('moment');
+    await card('pack1');
+    await ui.locator('#moment-name').fill('Call');
+    await ui.locator('#phrases').fill('take the stage');
+    await ui.locator('#speaker').selectOption('user');
+    await act('savemoment');
+    await act('apply');
+    await act('home');
+    await tap('#find');
+    await act('find/pack1');
+    await act('home');
+    await piece('greeting');
+    await card('pack1');
+    await act('opening/1');
+    await act('memory/live');
+    await act('apply');
+    const entries = await read();
+    const get = id => entries.find(e => e.extensions.wihero.id === id);
+    assert.equal(entries.length,4);
+    assert.equal(get('entry1').delay,4);
+    assert.deepEqual(get('entry1').extensions.wihero.logic, {delay:2,parent:'pack1'});
+    assert.equal(get('moment1').disable,true);
+    assert.equal(get('moment1').extensions.wihero.logic.by,'user');
+    const pack = get('pack1').extensions.wihero.logic;
+    assert.deepEqual(pack.live,[false,true]);
+    assert.deepEqual(pack.when[0],[{moment:'moment1'}]);
+    assert.equal(pack.when[1][0].char,'Seraphina.png');
+    assert.equal(pack.when[1][0].greeting,1);
+    assert.ok(pack.when[1][0].fp);
+    await tap('#preview');
+    await ui.locator('#message').fill('take the stage');
+    await act('step');
+    assert.deepEqual(await read(),entries);
+    await page.setViewportSize({width:844,height:390});
+    await tap('#brand');
+    await page.waitForTimeout(150);
+    assert.deepEqual(errors,[]);
+    console.log('Touch graph creation, delay, pack, Moment, greeting, mixed groups, Preview and teardown passed');
+} catch (e) {
+    await page.screenshot({path:'/tmp/v2-touch.png'});
+    throw e;
+} finally {
+    await browser.close();
+    server.close();
+}

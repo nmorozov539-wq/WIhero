@@ -46,7 +46,7 @@ function update(field, before, raw) {
 export function listeners(t, state, side) {
     const listening = new Map();
     for (const f of t.slots) {
-        if (!['waiting', 'open'].includes(state.logic[f.entryKey].status) || (f.by && f.by !== side)) continue;
+        if (state.logic[f.entryKey].status !== 'open' || (f.by && f.by !== side)) continue;
         const label = normLabel(f.label);
         listening.set(label, listening.has(label) ? null : f);
     }

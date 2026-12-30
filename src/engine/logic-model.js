@@ -27,7 +27,7 @@ export function compileLogic(nodes, options, report, greetingInfo) {
         check(!node.opens.all.length && !node.closes.length, 'legacy outgoing rule targets this V2 object');
         check(isObject(c), 'logic must be an object');
         allowed(c, ['manifest', 'moment', 'pack', 'enabled', 'by', 'parent', 'when', 'until', 'live', 'delay', 'text', 'fields', 'aliases', 'masks']);
-        for (const flag of ['pack', 'moment', 'enabled', 'live']) check(c[flag] === undefined || typeof c[flag] === 'boolean', 'invalid ' + flag);
+        for (const flag of ['pack', 'moment', 'enabled']) check(c[flag] === undefined || typeof c[flag] === 'boolean', 'invalid ' + flag);
         check([c.pack, c.moment, c.manifest].filter(Boolean).length <= 1, 'conflicting object types');
         node.functional = !!(c.pack || c.moment || c.manifest);
         node.off = node.functional ? c.enabled === false : node.disabled;
@@ -127,9 +127,20 @@ export function compileLogic(nodes, options, report, greetingInfo) {
             const valid = rows.flat().filter(r => r.greeting).map(r => r.valid);
             return { rows, memory: live ? null : owner + ':' + getStringHash(canonical([raw, valid])) };
         };
-        node.when = gate(c.when, 'when', c.live);
+        if (Array.isArray(c.live)) {
+            node.when = gate(c.when, 'when', true);
+            check(node.when && c.live.length === node.when.rows.length && c.live.every(v => typeof v === 'boolean'), 'invalid live groups');
+            // All remembered alternatives share the same consequence. Only a
+            // complete Once row may latch it, even when a live row also matches.
+            const raw = Array.isArray(c.when[0]) ? c.when : [c.when];
+            const once = raw.filter((_, i) => !c.live[i]);
+            if (once.length) node.when.once = gate(once, 'when', false);
+        } else {
+            check(c.live === undefined || typeof c.live === 'boolean', 'invalid live');
+            node.when = gate(c.when, 'when', c.live);
+        }
         node.until = gate(c.until, 'until', true, true);
-        for (const field of node.fields.values()) field.teachGate = gate(field.teachWhen, 'teach:' + field.id, field.live);
+        // Retain old field teaching metadata on disk. Only effective Open status controls participation.
         for (const m of list(c.masks, 'masks')) {
             allowed(m, ['name', 'content', 'when', 'live']);
             check(typeof m.name === 'string' && m.name && typeof m.content === 'string' && !node.masks.some(x => x.name === m.name), 'invalid or duplicate mask');

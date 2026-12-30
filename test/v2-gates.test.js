@@ -49,6 +49,20 @@ test('unsupported edits leave the draft unchanged', () => {
     assert.throws(() => writeV2Gate(data, 2, 'until', start, () => ({ char: 'A', greeting: 0 })), /only open/);
     assert.throws(() => writeV2Gate(data, 2, 'when', start, () => null), /Missing greeting/);
     assert.throws(() => writeV2Gate(data, 9, 'when', []), /V2 gate owner/);
-    assert.throws(() => writeV2Gate(data, 2, 'when', [[{ id: 'a', live: true }], [{ id: 'b' }]]), /Mixed/);
+    assert.throws(() => writeV2Gate(data, 2, 'when', [[{ id: 'a', live: true }, { id: 'b' }]]), /Mixed/);
     assert.deepEqual(data, before);
+});
+
+test('mixed groups reopen without creating extra entries', () => {
+    const data = book();
+    const rows = [[{ id: 'begin', state: 'happened', live: false }], [{ id: 'bed', state: 'open', live: true }]];
+    writeV2Gate(data, 2, 'when', rows);
+    assert.deepEqual(readV2Gate(reopen(data).entries[2], 'when'), rows);
+    assert.deepEqual(Object.keys(data.entries), Object.keys(book().entries));
+});
+
+test('legacy firing report ignores V2 moments and functional entries', async () => {
+    const { deadBranches } = await import('../src/engine/dead.js');
+    const entries = Object.values(book().entries).map(e => ({ ...e, world: 'B' }));
+    assert.deepEqual(deadBranches(buildModel(entries), entries), []);
 });

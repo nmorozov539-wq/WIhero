@@ -99,7 +99,7 @@ test('delay chain opens after replies 2, 5 and 6, without firing', () => {
     }
 });
 
-test('a Waiting writer accepts fields but hides them until Open, and renders final values once', () => {
+test('a Waiting writer ignores fields until Open, and renders final values once', () => {
     const note = { ...entry('note', { when: [{ moment: 'go' }], fields: [
         { id: 'gold', label: 'Gold', numeric: true }, { id: 'log', label: 'Log', append: true },
     ] }), content: 'Balance {{field:gold}}. {{field:log}}' };
@@ -108,6 +108,7 @@ test('a Waiting writer accepts fields but hides them until Open, and renders fin
     const chat = [user('[Gold: 120][Gold: 95][Log: a][Log: b]')];
     assert.equal(status(model, stateForScan(chat, model), 'rich'), 'waiting');
     reply(model, chat, 'go');
+    chat.push(user('[Gold: 120][Gold: 95][Log: a][Log: b]'));
     const state = stateForScan(chat, model);
     assert.equal(status(model, state, 'rich'), 'waiting');
     assert.equal(settleScan(model, state, { activated: ['B.note'], chat }).text.get('B.note'), 'Balance 95. ab');
@@ -227,4 +228,34 @@ test('a same-length persona change invalidates resolved field labels in the hook
     context.name1 = 'Tae';
     await hooks.loadModel();
     assert.equal(hooks.state().fieldEvents.length, 0);
+});
+
+test('Waiting pauses a packed tracker and reopening exposes the last Open value', () => {
+    const model = buildModel([
+        entry('control', { fields: [{ id: 's', label: 'Scene', start: 'on' }] }),
+        entry('scene', { pack: true, live: true, when: [{ id: 'control', field: 's', value: 'on' }] }, true),
+        entry('report', { parent: 'scene', fields: [{ id: 'result', label: 'Result' }] }),
+        entry('read', { when: [found], live: true }),
+    ]);
+    const chat = [user('[Result: found]')];
+    assert.equal(status(model, reply(model, chat, '[Scene: off]'), 'read'), 'waiting');
+    const paused = reply(model, chat, '[Result: lost]');
+    assert.deepEqual(paused.fieldEvents, []);
+    assert.deepEqual(paused.logic['B/report'].teach, []);
+    assert.equal(status(model, reply(model, chat, '[Scene: on]'), 'read'), 'open');
+});
+
+test('mixed alternatives share one delay and only the complete Once row latches', () => {
+    const value = value => ({ ...found, value });
+    const model = buildModel([entry('report', { fields: [{ id: 'result', label: 'Result' }] }),
+        entry('next', { when: [[value('live')], [found]], live: [true, false], delay: 2 })]);
+    const chat = [user('[Result: live]')];
+    const turn = v => status(model, reply(model, chat, '[Result: ' + v + ']'), 'next');
+    assert.equal(turn('live'), 'waiting');
+    assert.equal(turn('lost'), 'waiting');
+    assert.equal(turn('live'), 'waiting');
+    assert.equal(turn('found'), 'waiting');
+    assert.equal(turn('lost'), 'open');
+    chat.splice(-2);
+    assert.equal(turn('lost'), 'waiting');
 });

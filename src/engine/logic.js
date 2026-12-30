@@ -28,7 +28,7 @@ function resolve(state, model, greeting, message, at, tick) {
     const records = state.logic;
     const nodes = model.logic;
     const met = (gate, record, statuses) => !gate || (gate.memory && record.memory[gate.memory]) ||
-        gate.rows.some(row => row.every(r => {
+        (gate.once && met(gate.once, record, statuses)) || gate.rows.some(row => row.every(r => {
             if (r.greeting) return r.valid && greeting === r.greeting;
             if (r.moment) return records[r.moment].occurred !== undefined && statuses.get(r.moment) === 'closed';
             const status = statuses.get(r.key);
@@ -54,10 +54,9 @@ function resolve(state, model, greeting, message, at, tick) {
         const remember = gate => {
             if (gate?.memory && met(gate, rec, before)) rec.memory[gate.memory] = true;
         };
-        remember(n.when);
+        remember(n.when?.once ?? n.when);
         for (const m of n.masks) remember(m.gate);
         for (const a of n.aliases) remember(a.gate);
-        for (const f of n.fields.values()) remember(f.teachGate);
     }
     for (;;) {
         const statuses = new Map(nodes.map(n => [n.key, fixed(n) ?? 'waiting']));
@@ -95,6 +94,7 @@ function resolve(state, model, greeting, message, at, tick) {
             const qualify = gate => {
                 if (!met(gate, rec, statuses)) return false;
                 if (gate?.memory) rec.memory[gate.memory] = true;
+                if (gate?.once && met(gate.once, rec, statuses)) rec.memory[gate.once.memory] = true;
                 return true;
             };
             const ready = qualify(node.when) && !inherited(node, statuses);
@@ -109,7 +109,7 @@ function resolve(state, model, greeting, message, at, tick) {
                 if (qualify(a.gate) && statuses.get(a.pack) === 'open' && rec.status === 'open') rec.aliases.push(i);
             }
             rec.teach = [];
-            for (const f of node.fields.values()) if (qualify(f.teachGate)) rec.teach.push(f.key);
+            if (rec.status === 'open') for (const f of node.fields.values()) rec.teach.push(f.key);
             if (retire.has(node.key) || (node.until && qualify(node.until))) closing.push([node.key, 'closeGate']);
             else if (node.moment && rec.status === 'open' && message &&
                 (!node.moment.by || node.moment.by === (message.is_user ? 'user' : 'char')) &&

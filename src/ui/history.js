@@ -26,7 +26,7 @@ const DEFAULT_BUDGET = 12 * 1024 * 1024;
  * is never a step and Undo never brings back an old timestamp or a deleted snapshot. Empty parts are left out too:
  * they are made on first use, not by an edit.
  */
-const TRACKED = ['canvas', 'folders', 'folderList', 'defaults'];
+const TRACKED = ['canvas', 'v2', 'folders', 'folderList', 'defaults'];
 function settingsOf(settings, book) {
     const s = settings.books?.[book];
     if (!s) return {};

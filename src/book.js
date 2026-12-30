@@ -26,7 +26,7 @@ export function writeConfig(data, uid, config) {
 }
 
 /** Portable book settings live in metadata only, even if the native disable switch is flipped. */
-function ensureManifest(data) {
+export function ensureManifest(data) {
     if (Object.values(data.entries).some(e => rawConfig(e)?.logic?.manifest)) return;
     let uid = 0;
     const originals = data.originalData?.entries;

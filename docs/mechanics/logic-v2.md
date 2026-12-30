@@ -1,6 +1,6 @@
 # Logic V2 runtime
 
-This is the opt-in format for the engine on this branch. See the [design](../design/logic-v2.md) for the authoring decisions. The current editor still writes legacy pieces. Keep the two formats separate on each entry. No migration runs on load.
+This is the opt-in format for the engine on this branch. See the [design](../design/logic-v2.md) for the authoring decisions. Choose **Logic V2** in the open book’s menu for the V2 graph. The original Hero canvas edits legacy pieces. Keep the two formats separate on each entry. No migration runs on load.
 
 ## Try Search
 
@@ -15,7 +15,7 @@ Each object has a book-local ID and a `logic` object under `extensions.wihero`. 
 | Setting in logic | Meaning |
 | --- | --- |
 | `when`, `until` | Opening and closing gates. A flat array is one AND row. An array of arrays gives OR alternatives. Omit a gate for no restriction. |
-| `live: true` | Recheck the opening gate each step. Otherwise remember the whole gate qualifying on this branch. Masks, field teaching and aliases each have their own live flag. |
+| `live: true` | Recheck the opening gate each step. Otherwise remember qualification on this branch. Mixed alternatives store a boolean array in row order. A complete false row latches the opening, while true rows qualify only while satisfied. |
 | `delay: 2` | Wait two completed replies from qualification. A continuation recomputes the combined reply once. |
 | `pack: true` | Functional entry with no lore. An ordinary member references the pack with `parent: "search"`. No nested packs. |
 | `moment: true` | One occurrence per branch. Native keywords are the phrases. Optional `by` is `user` or `char`. A close without occurrence never satisfies a Moment test. |
@@ -34,13 +34,13 @@ Each object has a book-local ID and a `logic` object under `extensions.wihero`. 
 
 ### Fields
 
-Each field needs `id` and `label`. Optional settings include `start`, `prompt`, `shape` (line or block), `by` (defaults to both), `teachWhen` and `live`. Labels and prompts expand `{{user}}`. Two listeners resolving to the same label in one book skip the ambiguous write. An empty write clears the value and renders as empty text.
+Each field needs `id` and `label`. Optional settings include `start`, `prompt`, `shape` (line or block), `by` (defaults to both). Older field teaching settings are retained as metadata. Only effectively Open owners listen, supply instructions or expose values. Waiting preserves prior values. Labels and prompts expand `{{user}}`. Two listeners resolving to the same label in one book skip the ambiguous write. An empty write clears the value and renders as empty text.
 
 - Replacement takes the final write. `append: true` concatenates all additions in order, without adding whitespace.
 - `numeric: true` accepts signed decimals, simple units such as `100 coins` and basic English integers through 999. A rejected write leaves the prior value. A signed amount is an absolute balance.
 - `list: true` starts with an array of strings. `[Inventory: + a small, damaged compass]` appends one item, including the comma. A minus removes the first exact match. Duplicates are allowed. List comparisons are deferred.
 
-These syntax and rendering choices are provisional. Write results are in the snapshot's `fieldEvents`. The existing tracker controls and chat bubble do not edit or display these fields yet.
+These syntax and rendering choices are provisional. Write results are in the snapshot's `fieldEvents`. The V2 note editor manages fields and the book menu on the graph manages tracker syntax and instructions. The legacy chat bubble does not display V2 writes.
 
 ## Runtime checks
 

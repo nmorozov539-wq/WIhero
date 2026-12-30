@@ -4,7 +4,7 @@
 // clash; ST's theme variables still come through.
 import { createHistory, withHistory } from './history.js';
 import { createLoader } from './loader.js';
-import { buildModel, isMoment } from '../engine/model.js';
+import { buildModel, isMoment, rawConfig } from '../engine/model.js';
 import { perf } from './perf.js';
 import { btn, html, createLayer, el, issueText, keyed } from './dom.js';
 import { ic } from './icons.js';
@@ -149,7 +149,8 @@ export function createApp(deps) {
     // also parks CSS motion, and `hide()` keeps it on while the host itself is hidden.
     const pageMotion = createPageMotion();
     let themeWatch = null;
-    function syncPaused() { root.toggleAttribute('data-paused', pageMotion.hidden() || host.hidden); }
+    let graphView;
+    function syncPaused() { graphView?.pause(pageMotion.hidden() || host.hidden); root.toggleAttribute('data-paused', pageMotion.hidden() || host.hidden); }
     syncPaused();
     life.add(pageMotion.listen(() => onPageChange()));
     // A page teardown or a phone switching apps runs before an input blurs: commit an unfinished keyword draft and
@@ -194,6 +195,7 @@ export function createApp(deps) {
     // Escape is Back while WI Hero is open, wherever the focus is (LAYOUT "Back").
     // Desktop keys (LAYOUT "Keys"): Ctrl K anywhere while WI Hero is open, the rest inside it.
     const onWindowKeys = e => {
+        if (graphView) return;
         if (destroyed || library.operationText?.() || !S.desk || host.hidden || e.defaultPrevented || e.key === 'Escape') return;
         if (document.querySelector('.popup[open], dialog[open]')) return;
         // In Hero mode a click on the list or the canvas can leave the focus on the page itself.
@@ -274,7 +276,11 @@ export function createApp(deps) {
     const hiddenIn = book => S.hiddenEntries.get(book) ?? new Set();
     // Moments are entries in the book, but not in any entry list, search or count (CONCEPTS 3.13): they live on the
     // canvas and in the panel's Moments group. `linkable` is every entry a rule can name, Moments included.
-    const entriesShown = (book, data) => entriesOf(data).filter(e => !hiddenIn(book).has(e.uid) && !isMoment(e));
+    const entriesShown = (book, data) => entriesOf(data).filter(e => {
+        const config = rawConfig(e);
+        const logic = config?.logic;
+        return !hiddenIn(book).has(e.uid) && config?.moment !== true && !logic?.manifest && !logic?.pack && !logic?.moment;
+    });
     const momentsOf = (book, data) => entriesOf(data).filter(e => !hiddenIn(book).has(e.uid) && isMoment(e));
     const linkable = (book, data) => [...entriesShown(book, data), ...momentsOf(book, data)];
     /**
@@ -779,6 +785,7 @@ export function createApp(deps) {
 
     /** Back (Android) and Escape: sheet → search → selection → the tab's history → close the tab → close the editor. */
     function back() {
+        if (graphView) { graphView.back(); return true; }
         if (S.desk && S.mode === 'normal') return deskN.back();
         if (layer.isOpen()) { layer.close(); return true; }
         if (S.mode === 'hero') return heroBack();
@@ -1320,7 +1327,49 @@ export function createApp(deps) {
     // Built on first use: some of what they use is defined further down this closure. The wrappers keep the names
     // callable from anywhere above, as the functions were.
     let menusView = null;
+    async function openGraph(book) {
+        if (graphView || !book || !library.peek(book)) return;
+        layer.close();
+        flushDrafts();
+        const panel = el('div', 'v2-editor');
+        const view = panel.attachShadow({ mode: 'open' });
+        view.innerHTML = '<main class="wih"><header><button id="brand" aria-label="Back to book"></button><button id="find" aria-label="Find entry or tracker settings"><strong></strong></button>' +
+            '<button id="add" aria-label="New entry">＋</button><button id="undo" aria-label="Undo"></button>' +
+            '<button id="preview">Preview</button><button id="save">Save</button></header>' +
+            '<div class="vp"></div><section id="sheet" hidden></section><div class="layer"></div><div class="toast" role="status"></div></main>';
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = new URL('./v2/editor.css', import.meta.url).href;
+        const loaded = new Promise((resolve, reject) => {
+            css.onload = resolve;
+            css.onerror = () => reject(Error('Could not load graph styles'));
+        });
+        view.prepend(css);
+        panel.style.visibility = 'hidden';
+        shadow.append(panel);
+        try {
+            const [{ mountGraph }] = await Promise.all([import('./v2/editor.js'), loaded]);
+            if (destroyed || host.hidden || currentBook() !== book || graphView) return panel.remove();
+            const exit = () => {
+                graphView.dispose();
+                graphView = null;
+                panel.remove();
+                root.inert = false;
+                library.flush(book).catch(() => {});
+                render();
+            };
+            graphView = mountGraph(view, { book, library, history: undoHistory, prefs: () => bookSettings(settings, book),
+                template: deps.entryTemplate, saveSettings, ctx, active: openCharacter, greetingFp, exit });
+            root.inert = true;
+            panel.style.visibility = '';
+        } catch (e) {
+            panel.remove();
+            console.error('WI Hero graph', e);
+            layer.toast(e.message);
+        }
+    }
     const menus = () => (menusView ??= createMenus({
+        openGraph,
         H, S, back, check, defaultsSheet, defaultsSummary, deleteBooks, deleteEntries, deskSettings, entryFolder, heroMenu, hiddenIn, inspect, layer, leave, library, main, modeButton, modelOf, newEntry, openIn, onCanvas: onHeroCanvas, page, render: () => render(), saveSettings, settings, showOnCanvas, snapshots, sortBy, tab, toggle, visibleNames,
         bookLinks,
     }));
@@ -1407,6 +1456,7 @@ export function createApp(deps) {
      * readable after it; only a fresh page makes a new editor.
      */
     function destroy() {
+        graphView?.dispose();
         if (destroyed) return;
         keywordDrafts.flush();
         destroyed = true;

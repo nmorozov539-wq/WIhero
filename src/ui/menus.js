@@ -74,6 +74,8 @@ export function createMenus(A) {
         const p = S.mode === 'hero' ? { type: 'hero' } : page();
         layer.sheet(null, sh => {
             modeButton(sh);
+            const graphBook = p.type === 'hero' ? H.book : p.book;
+            if (graphBook && library.peek(graphBook)) sh.append(layer.opt('Logic V2', () => A.openGraph(graphBook), { icon: 'canvas', sub: 'Edit gates, trackers, packs and events' }));
             if (p.type === 'hero') heroMenu(sh);
             else if (p.type === 'home') {
                 sh.append(el('div', 'lbl', 'View'));
@@ -286,6 +288,7 @@ export function createMenus(A) {
         layer.sheet(book, sh => {
             bookLinks?.appendCharacterOpen(sh, book);
             if (fromPage) {
+                sh.append(layer.opt('Logic V2', () => A.openGraph(book), { icon: 'canvas' }));
                 sh.append(layer.opt('List', () => layer.close(), { cur: true, icon: 'entry', sub: 'This page', explain: { key: 'nav.close', title: 'List', text: 'Closes this menu and stays on the entry page.' } }));
                 sh.append(el('div', 'div'));
                 sh.append(layer.opt('New folder…', () => newEntryFolder(book), { icon: 'folder', explain: { key: 'blocked.command', title: 'New folder', text: 'Makes a folder for this book.' } }));

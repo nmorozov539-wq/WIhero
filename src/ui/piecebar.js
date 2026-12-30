@@ -764,7 +764,7 @@ function buildBar(x) {
     const bar = el('div', 'pchips');
     bar.setAttribute('role', 'toolbar');
     bar.setAttribute('aria-label', 'Pieces');
-    for (const p of BAR) {
+    for (const p of x.pieces ?? BAR) {
         if (p.k === 'lock') bar.append(el('span', 'pdiv'));
         const b = el('button', 'pchip');
         b.type = 'button';

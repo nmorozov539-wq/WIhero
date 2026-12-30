@@ -17,8 +17,8 @@ export function readV2Gate(entry, kind, greetingId) {
     const raw = logic[kind];
     if (raw === undefined) return [];
     const rows = Array.isArray(raw[0]) ? raw : [raw];
-    return rows.map(row => row.map(item => {
-        const live = kind === 'when' && !!logic.live;
+    return rows.map((row, i) => row.map(item => {
+        const live = kind === 'when' && (Array.isArray(logic.live) ? logic.live[i] : !!logic.live);
         if ('moment' in item) return { id: item.moment, state: 'happened', live };
         if ('greeting' in item) return { id: greetingId({ ...item }), state: 'started', live };
         return { ...item, live };
@@ -46,9 +46,9 @@ export function writeV2Gate(data, uid, kind, rows, greetingRef) {
     const items = gateItems(rows, greetingRef);
     if (kind === 'until' && items.some(row => row.some(ref => 'greeting' in ref))) throw Error('Greetings can only open');
     if (kind === 'when') {
-        const live = !!rows[0]?.[0].live;
-        if (rows.some(row => row.some(ref => !!ref.live !== live))) throw Error('Mixed gate memory cannot be saved in this V2 format');
-        if (live) logic.live = true;
+        const flags = rows.map(row => !!row[0].live);
+        if (rows.some((row, i) => row.some(ref => !!ref.live !== flags[i]))) throw Error('Mixed memory within an AND group');
+        if (flags.includes(true)) logic.live = flags.includes(false) ? flags : true;
         else delete logic.live;
     }
     if (!items.length) delete logic[kind];

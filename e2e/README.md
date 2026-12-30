@@ -159,3 +159,9 @@ chat receives no state from that decision.
 The shared in-ST setup now isolates global lorebooks for each scenario. N7–N9 explicitly select Home before
 choosing their test book; N7's own-card drop follows the canvas-controls rule (go back without writing). For
 long runs, restart the mock with `MOCK_KEEP_LOG=1 node e2e/mock.mjs` to retain prompts and continue numbering.
+
+## Logic V2 graph
+
+Run `CHROMIUM=/usr/bin/google-chrome-stable node e2e/v2-touch.mjs` for the integrated editor in the in-memory harness with emulated touch. It builds an empty book into a pack with a Moment and a character greeting, edits both delays, checks mixed group memory and previews without writing.
+
+Run `ST_URL=http://127.0.0.1:19547 MOCK_PORT=19548 CHROMIUM=/usr/bin/google-chrome-stable node e2e/v2-author.mjs` only with a disposable SillyTavern profile, the extension installed, WIHero-N1 imported and the mock listening on that port. This writes a copy of Search, reloads it, replaces that copy with a synthetic Puppet Game fixture and plays a new Seraphina chat. It changes global books and API settings.
