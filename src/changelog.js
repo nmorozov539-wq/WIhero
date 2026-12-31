@@ -5,6 +5,31 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
+        version: '0.51.0',
+        date: '2026-12-31',
+        groups: [{
+            title: 'Pack aliases',
+            items: [
+                'Choose Alias, then tap a placed entry and a pack. You can also drag a copy into the pack while Alias is selected.',
+                'Look for a dashed card with an arrow. Edit it in the pack or under its original in the drawer.',
+                'Set keywords, secondary keywords, strategy and probability for the scene. The highest priority replaces the original strategy. The first alias wins a tie.',
+                'An alias can make a Waiting entry Open for links and trackers while the pack is Open. Closed and Off still win.',
+            ],
+        }, {
+            title: 'Canvas and links',
+            items: [
+                'Moments can belong to packs. Take off canvas works on a selection and explains which cards must stay.',
+                'Creating an entry in the drawer leaves it there. Hold empty canvas to create or place an entry at that spot.',
+                'Tap a condition and choose Shape link to move sockets, add bends or change the curve.',
+            ],
+        }, {
+            title: 'Trackers',
+            items: [
+                'Teaching starts on unless the book explicitly turns it off. New trackers listen to character replies. Advanced shows the speaker and write format.',
+            ],
+        }],
+    },
+    {
         version: '0.50.2',
         date: '2026-12-30',
         groups: [{

@@ -2,6 +2,8 @@
 // (kept between draws when nothing it shows changed) with the panel, piece bar and inspector around it. It owns the
 // mounted canvas; the rest of the app reads it through canvas(). Moved out of app.js; it reaches the app only
 // through the context given to it.
+import { rawConfig } from '../engine/model.js';
+import { readWritten } from '../engine/written.js';
 import { bookSettings, cardKey, entriesOf } from './data.js';
 import { btn, el, html, keyed } from './dom.js';
 import { canvasBook } from './canvas-graph.js';
@@ -348,7 +350,9 @@ export function createHeroShell(A) {
             drafts.delete(t);
             closeHeroTab(H.tabs.indexOf(t));
         }
+        const manifest = entriesOf(library.peek(book)).map(e => rawConfig(e)?.logic?.manifest).find(Boolean);
         openNote(holder, original, {
+            writer: readWritten(manifest ?? {}).slot,
             book, name: original.label, ...t.options,
             reserved: ids.filter(k => k !== id).flatMap(k => rules[k].fields?.map(f => f.label) ?? []),
             links: field => ids.filter(k => {

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wihero:book-manifest:1",
+  "title": "WI Hero Book Manifest v1",
+  "description": "Value of extensions.wihero.logic.manifest in the book's hidden entry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": { "const": 1 },
+    "syntax": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "open", "close"],
+      "properties": {
+        "line": { "type": "string" },
+        "open": { "type": "string" },
+        "close": { "type": "string" }
+      }
+    },
+    "teach": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "depth"],
+      "properties": {
+        "on": { "type": "boolean" },
+        "depth": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "newField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by", "shape"],
+      "properties": {
+        "by": { "enum": ["char", "user", "both"] },
+        "shape": { "enum": ["line", "block"] }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cards"],
+      "properties": {
+        "cards": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/id" },
+          "additionalProperties": { "$ref": "#/$defs/card" }
+        },
+        "routes": { "type": "array", "items": { "$ref": "#/$defs/route" } }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$" },
+    "side": { "enum": ["left", "right", "top", "bottom"] },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "opening": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["char", "greeting"],
+          "properties": {
+            "char": { "type": "string", "minLength": 1 },
+            "greeting": { "type": "integer", "minimum": 0 },
+            "fp": { "type": "string", "minLength": 1 }
+          }
+        },
+        "frame": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["w", "h"],
+          "properties": {
+            "w": { "type": "number", "exclusiveMinimum": 0 },
+            "h": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "sides": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "states": { "$ref": "#/$defs/side" },
+            "fields": { "$ref": "#/$defs/side" },
+            "gin": { "$ref": "#/$defs/side" },
+            "cin": { "$ref": "#/$defs/side" }
+          }
+        }
+      },
+      "dependentSchemas": { "opening": { "properties": { "frame": false } } }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "gate", "occurrence", "dots", "segments"],
+      "oneOf": [{ "required": ["field"], "properties": { "field": true } }, { "required": ["state"], "properties": { "state": true } }],
+      "properties": {
+        "from": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "field": { "$ref": "#/$defs/id" },
+        "state": { "enum": ["waiting", "open", "closed", "happened", "started"] },
+        "gate": { "enum": ["when", "until"] },
+        "occurrence": { "type": "integer", "minimum": 0 },
+        "dots": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["u", "v"],
+            "properties": { "u": { "type": "number" }, "v": { "type": "number" } }
+          }
+        },
+        "segments": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["type"],
+            "properties": {
+              "type": { "enum": ["curve", "arc", "straight", "step"] },
+              "flip": { "type": "boolean" },
+              "tension": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "teach": { "on": true, "depth": 1 },
+  "newField": { "by": "char", "shape": "line" },
+  "layout": {
+    "cards": {
+      "opening1": {
+        "x": 48, "y": 96,
+        "opening": { "char": "Presenter.png", "greeting": 0, "fp": "123456789" }
+      },
+      "pack1": { "x": 432, "y": 96, "frame": { "w": 360, "h": 336 } },
+      "entry1": { "x": 408, "y": 192, "sides": { "fields": "right" } },
+      "moment1": { "x": 408, "y": 300 }
+    },
+    "routes": [
+      {
+        "from": "entry1", "field": "status",
+        "to": "pack1", "gate": "until", "occurrence": 0,
+        "dots": [{ "u": 0.5, "v": 1.5 }],
+        "segments": [{ "type": "arc", "tension": 0.3 }, { "type": "curve" }]
+      }
+    ]
+  }
+}

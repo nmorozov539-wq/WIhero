@@ -24,7 +24,7 @@ export const BAR = [
 ];
 const CHIP = Object.fromEntries(BAR.map(p => [p.k, p]));
 /** Each piece's icon (#39). */
-const CHIP_ICON = { opens: 'popen', closes: 'pclose', glue: 'pglue', switch: 'pswitch', mask: 'pmask', pack: 'tag', lock: 'lock', wait: 'clock', moment: 'spark', tracker: 'ptrack' };
+const CHIP_ICON = { alias: 'copy', opens: 'popen', closes: 'pclose', glue: 'pglue', switch: 'pswitch', mask: 'pmask', pack: 'tag', lock: 'lock', wait: 'clock', moment: 'spark', tracker: 'ptrack' };
 const chipIcon = k => { const s = el('span'); s.innerHTML = ic(CHIP_ICON[k] ?? 'plus'); return s.firstChild; };
 const FIELD = { gin: 'gate', cin: 'closeGate', mgin: 'gate', mcin: 'closeGate' };
 const colorOf = k => `var(--p-${CHIP[k]?.c ?? k})`;
@@ -768,7 +768,7 @@ function buildBar(x) {
         if (p.k === 'lock') bar.append(el('span', 'pdiv'));
         const b = el('button', 'pchip');
         b.type = 'button';
-        b.style.setProperty('--c', colorOf(p.k));
+        b.style.setProperty('--c', colorOf(p.c ?? p.k));
         b.append(chipIcon(p.k), el('span', '', p.label));
         if (x.desk) { b.append(el('kbd', '', p.key)); b.title = `${p.label} (${p.key})`; }
         b.dataset.piece = p.k;

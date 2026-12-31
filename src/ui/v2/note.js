@@ -3,6 +3,7 @@ import { btn, el, createLayer } from '../dom.js';
 import { textFields } from './text-fields.js';
 import { ic } from '../icons.js';
 import { tokenGuess } from '../data.js';
+import { sample, DEFAULT_SYNTAX } from '../../engine/written.js';
 import { displayValue } from '../../engine/fields.js';
 import { layout, span, token } from './fields.js';
 
@@ -15,7 +16,7 @@ const presets = {
 const typeOf = f => f.list ? 'List' : f.numeric ? 'Number' : f.append ? 'Append' : 'Text';
 const normal = label => label.trim().toLowerCase();
 
-export function openNote(root, original, { book, name, trackers = false, focus, reserved = [], links = () => [], done, cancel }) {
+export function openNote(root, original, { book, name, writer, trackers = false, focus, reserved = [], links = () => [], done, cancel }) {
     const note = structuredClone(original);
     note.fields ??= [];
     note.text ??= note.entry.text;
@@ -337,7 +338,7 @@ export function openNote(root, original, { book, name, trackers = false, focus, 
         let label = 'Field', n = 2;
         while (taken(label)) label = 'Field ' + n++;
         const id = 'f-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
-        note.fields.push({ id, label, start: value });
+        note.fields.push({ id, label, start: value, by: 'char' });
         note.text = note.text.slice(0, range[0]) + token(id) + note.text.slice(range[1]);
         selected = id;
         refresh();
@@ -414,6 +415,7 @@ export function openNote(root, original, { book, name, trackers = false, focus, 
             if (next !== 'Custom') type.value = typeOf(template);
             if (!f.prompt || f.prompt === presets[previous].prompt) f.prompt = template.prompt ?? '';
             (entry.presets ??= {})[f.id] = next;
+            refreshWriter();
             row.querySelector('button').textContent = f.prompt ? 'Prompt' : 'Add prompt';
             update();
         };
@@ -441,9 +443,12 @@ export function openNote(root, original, { book, name, trackers = false, focus, 
                 sh.append(btn('', 'Cancel', layer.close));
             }, { cls: 'field-sheet' });
         }));
-        const options = el('span', 'field-controls');
+        const options = el('details', 'writer-options');
+        const summary = el('summary', '', 'Advanced');
+        const example = el('pre');
+        const teaching = el('small', 'teaching');
         const by = el('select');
-        by.setAttribute('aria-label', 'Accept writes from');
+        by.setAttribute('aria-label', 'Who can update');
         for (const [v, title] of [['', 'Both speakers'], ['user', 'User only'], ['char', 'Character only']]) by.append(new Option(title, v));
         by.value = f.by ?? '';
         by.onchange = () => { if (by.value) f.by = by.value; else delete f.by; };
@@ -452,8 +457,21 @@ export function openNote(root, original, { book, name, trackers = false, focus, 
         shape.append(new Option('Line', 'line'), new Option('Block', 'block'));
         shape.value = f.shape ?? 'line';
         shape.onchange = () => { f.shape = shape.value; };
-        options.append(by, shape);
-        box.append(header, syntax, hint, error, row, options);
+        const refreshWriter = () => {
+            example.textContent = sample(writer?.syntax ?? DEFAULT_SYNTAX,
+                { label: label.value.trim() || 'Field', shape: shape.value }, shape.value === 'line' ? 'value' : 'first line\nsecond line');
+            teaching.textContent = by.value === 'user' ? 'Only your messages update this field.' :
+                writer?.teach?.on === false ? 'Teaching is off for this book. Use your preset to instruct the model.' :
+                'WI Hero sends instructions while this entry is open.';
+        };
+        for (const control of [label, by, shape]) control.addEventListener('input', refreshWriter);
+        refreshWriter();
+        const who = el('label', '', 'Who can update');
+        const format = el('label', '', 'Write format');
+        who.append(by);
+        format.append(shape);
+        options.append(summary, who, format, example);
+        box.append(header, syntax, hint, error, row, teaching, options);
         return box;
     }
     function commit() {

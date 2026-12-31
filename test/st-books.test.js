@@ -423,3 +423,18 @@ test('links: linkChat and unlink invalidate the index', async () => {
     assert.ok(!library.links('Other').some(l => l.kind === 'chat'));
 });
 
+
+test('reconfirming identical native event data keeps a mounted book current and still rewrites the latest draft', async () => {
+    const {library,books,writes} = setupWrites();
+    await library.get('Book');
+    library.change('Book',d => { d.entries[0].content = 'new draft'; });
+    const revision = library.bookVersion('Book');
+    library.onWorldInfoUpdated('Book',structuredClone(books.Book));
+    await library.flush();
+    assert.equal(writes.at(-1).entries[0].content,'new draft');
+    assert.equal(library.bookVersion('Book'),revision);
+    const changed = structuredClone(books.Book);
+    changed.entries[0].content = 'outside';
+    library.onWorldInfoUpdated('Book',changed);
+    assert.notEqual(library.bookVersion('Book'),revision);
+});

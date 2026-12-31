@@ -42,6 +42,17 @@ function resolve(state, model, greeting, message, at, tick) {
         if (parent === 'closed' || state.closed[n.key]) return 'closed';
         return parent === 'waiting' ? 'waiting' : null;
     };
+    // Resolve in the same waves as gate dependencies. Pack order and native
+    // entry order cannot decide a tie. Authored alias order does.
+    const winner = (node, statuses) => {
+        let best = -1;
+        for (let i = 0; i < node.aliases.length; i++) {
+            const a = node.aliases[i];
+            if (statuses.get(a.pack) !== 'open' || !met(a.gate, records[node.key], statuses)) continue;
+            if (best < 0 || a.priority > node.aliases[best].priority) best = i;
+        }
+        return best;
+    };
     const unstable = new Set();
     // The first observation after writes uses the previous effective states. An outcome
     // remains visible to every receiver even if another field just ended the scene.
@@ -69,7 +80,9 @@ function resolve(state, model, greeting, message, at, tick) {
                 const stopped = inherited(n, statuses);
                 const ready = !stopped && met(n.when, rec, statuses);
                 const elapsed = (rec.elapsed ?? 0) + (tick && rec.elapsed !== undefined ? 1 : 0);
-                const status = unstable.has(n.key) ? 'blocked' : stopped || (ready && elapsed >= (n.logic.delay ?? 0) ? 'open' : 'waiting');
+                const original = stopped || (ready && elapsed >= (n.logic.delay ?? 0) ? 'open' : 'waiting');
+                const status = unstable.has(n.key) ? 'blocked' :
+                    original === 'waiting' && n.aliases.length && winner(n, statuses) >= 0 ? 'open' : original;
                 if (statuses.get(n.key) !== status) changes.set(n.key, status);
             }
             const consumers = new Set();
@@ -84,6 +97,8 @@ function resolve(state, model, greeting, message, at, tick) {
         for (const node of nodes) {
             const rec = records[node.key];
             rec.status = statuses.get(node.key);
+            rec.aliases = [];
+            rec.teach = [];
             delete rec.reason;
             if (unstable.has(node.key)) rec.reason = 'unstable dependency: ' + [...unstable].join(' → ');
             if (rec.status === 'waiting' && statuses.get(node.parent) === 'waiting') rec.reason = 'waiting for ' + node.parent;
@@ -104,11 +119,11 @@ function resolve(state, model, greeting, message, at, tick) {
             }
             rec.mask = null;
             for (const m of node.masks) if (qualify(m.gate)) rec.mask = m.name;
-            rec.aliases = [];
-            for (const [i, a] of node.aliases.entries()) {
-                if (qualify(a.gate) && statuses.get(a.pack) === 'open' && rec.status === 'open') rec.aliases.push(i);
+            for (const a of node.aliases) if (a.gate) qualify(a.gate);
+            if (rec.status === 'open' && node.aliases.length) {
+                const index = winner(node, statuses);
+                if (index >= 0) rec.aliases.push(index);
             }
-            rec.teach = [];
             if (rec.status === 'open') for (const f of node.fields.values()) rec.teach.push(f.key);
             if (retire.has(node.key) || (node.until && qualify(node.until))) closing.push([node.key, 'closeGate']);
             else if (node.moment && rec.status === 'open' && message &&

@@ -717,7 +717,7 @@ test('Logic V2 checks aliases and teaching after the user speaks, then replays a
     assert.deepEqual(st.prompts[1], ['Doctor is sad']);
     st.reject.add('V2.4');
     assert.deepEqual(await st.send('again'), []);
-    assert.deepEqual(st.forceEvents, [['V2.4']]);
+    assert.deepEqual(st.forceEvents, []); // Native matching handles the alias, even on rejection.
 });
 
 test('a continuation counts each V2 request but replays the combined reply only once', async () => {
@@ -734,4 +734,26 @@ test('a continuation counts each V2 request but replays the combined reply only 
     }
     assert.equal(st.state.fired['Book/road'], 3);
     assert.equal(st.state.logic['Book/road'].values['Book/road|f:log'], 'ABC');
+});
+
+test('a higher priority alias replaces both the original and the lower alias in ST scan copies', async () => {
+    const row = (uid,id,logic) => ({world:'Book',uid,key:[id],content:id,disable:!!(logic.pack || logic.moment),extensions:{wihero:{id,logic}}});
+    const actor = {...row(1,'actor',{aliases:[
+        {pack:'small',permanent:true}, {pack:'big',priority:200,keys:['invite'],secondary:['ticket'],selectiveLogic:3,probability:42}
+    ]}),constant:true};
+    const st = new FakeST([actor,row(2,'small',{pack:true,until:[{moment:'finish'}]}),
+        row(3,'big',{pack:true,until:[{moment:'leave'}]}),row(4,'leave',{moment:true}),row(5,'finish',{moment:true})]);
+    assert.deepEqual(await st.send('actor'),[]);
+    const effective = st.sorted()[0];
+    assert.deepEqual(effective.key,['invite']);
+    assert.deepEqual(effective.keysecondary,['ticket']);
+    assert.equal(effective.selectiveLogic,3);
+    assert.equal(effective.probability,42);
+    assert.equal(effective.useProbability,true);
+    assert.deepEqual(await st.send('leave'),[1]);
+    assert.deepEqual(st.state.logic['Book/actor'].aliases,[0]);
+    assert.deepEqual(await st.send('finish'),[1]);
+    assert.deepEqual(st.state.logic['Book/actor'].aliases,[]);
+    assert.deepEqual(actor.key,['actor']);
+    assert.equal(actor.probability,undefined);
 });

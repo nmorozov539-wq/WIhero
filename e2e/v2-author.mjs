@@ -66,7 +66,12 @@ try {
     await open();
     await tap('.card[data-id="id:search"]');
     assert.match(await ui.locator('#sheet').innerText(), /is Closed/);
-    console.log('Search gate failed safely, retried, independently read and reopened');
+    await action('alias/anouk/0');
+    await ui.locator('#alias-priority').fill('270');
+    await action('savealias');
+    await ev(name => wihero.library.flush(name), book);
+    assert.equal((await read()).entries[4].extensions.wihero.logic.aliases[0].priority,270);
+    console.log('Search gate failed safely, retried, independently read and reopened. Alias priority persisted');
     await page.setViewportSize({ width: 1400, height: 1000 });
     await start('WIHero-N1');
     await ev(async name => {
@@ -79,7 +84,7 @@ try {
         await wihero.library.get(name);
         wihero.library.change(name, d => {
             d.entries = {
-                0: make(0, 'manifest', { manifest: { teach: { on: true, depth: 1 } } }, ''),
+                0: make(0, 'manifest', { manifest: {} }, ''),
                 1: make(1, 'Presentation', {pack: true}, ''),
                 2: make(2, 'Invitation', {moment:true, by:'user'}, '', ['raise curtain']),
                 3: make(3, 'Reveal', {moment:true, by:'user'}, '', ['unmask puppet']),
@@ -126,6 +131,7 @@ try {
     await tap('.finish-note');
     const report = await ev(name => wihero.library.peek(name).entries[5], book);
     const field = report.extensions.wihero.logic.fields[0].id;
+    assert.equal(report.extensions.wihero.logic.fields[0].by, 'char');
     assert.equal(report.content, 'The stage is ready.');
     assert.equal(report.extensions.wihero.logic.text, 'The stage is {{field:' + field + '}}.');
     await wire('Presentation', 'until', 'Report', 'finished');
@@ -158,7 +164,12 @@ try {
     assert.equal(await status(), 'open');
     await swipeRight();
     assert.equal(await status(), 'waiting');
+    await fetch('http://127.0.0.1:' + process.env.MOCK_PORT + '/next', { method:'POST', body:'[Outcome: finished]' });
     await send('[Outcome: finished]');
+    assert.match(lastPrompt(), /stage is ready/);
+    assert.doesNotMatch(lastPrompt(), /private salon/);
+    assert.equal(await status(), 'open');
+    await send('enter the salon');
     assert.match(lastPrompt(), /private salon/);
     assert.doesNotMatch(lastPrompt(), /stage is ready|scarlet sash|Report finished/);
     console.log('Puppet Game graph, note, undo, persisted pack, prompts and swipe passed');

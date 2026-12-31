@@ -1,9 +1,10 @@
+import { scanEntry } from './engine/aliases.js';
 import { displayValue, fieldValue, listeners } from './engine/fields.js';
 // The ST side of one turn (BUILD_SPEC 6): reads ST's events, calls the engine, applies its decisions to ST's
 // entry lists and activated Map. SillyTavern is reached only through `ctx()` and the `st` functions passed in,
 // so this can be tested with a stand-in.
 import { buildModel, FIELD, rawConfig, stKey } from './engine/model.js';
-import { advance, aliasRequest, baseState, rereadReply, slotOpen, slotValues, entryStatus, holdingKeys, keepAtLoad, keywordOnSide, settleScan, stateForScan } from './engine/turn.js';
+import { advance, baseState, rereadReply, slotOpen, slotValues, entryStatus, holdingKeys, keepAtLoad, keywordOnSide, settleScan, stateForScan } from './engine/turn.js';
 import { pickMask, reopen, setSlot } from './engine/manual.js';
 import { readState } from './engine/state.js';
 import { instruction } from './engine/written.js';
@@ -56,6 +57,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
     /** The entries ST loaded last, before any were removed, and the ST hashes of those that needed one, by world.uid. */
     let loaded = [];
     let hashes = new Map();
+    const scanCopies = new Map();
     let hashWarned = false;
     let hashChecked = false;
     /**
@@ -66,7 +68,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
     const hashOf = e => {
         const key = stKey(e);
         let h = hashes.get(key);
-        if (h === undefined) { h = entryHash(e, st.getStringHash); hashes.set(key, h); }
+        if (h === undefined) { h = entryHash(scanCopies.get(key) ?? e, st.getStringHash); hashes.set(key, h); }
         return h;
     };
     /**
@@ -217,7 +219,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         if (holds.length) await ctx().eventSource.emit(ctx().eventTypes.WORLDINFO_FORCE_ACTIVATE, holds);
     }
 
-    // 6.3: only ever remove entries, never edit them (ST hashes them right after this event).
+    // 6.3: ST hashes the effective scan copies immediately after this event.
     function onEntriesLoaded(lore) {
         const bad = probeEntriesLoaded(lore);
         if (bad) { health?.fail(bad); return; }
@@ -227,11 +229,17 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         if (selfLoading && !pending) return;
         if (selfLoading) selfSpliced = true;
         loaded = Object.values(lore ?? {}).filter(Array.isArray).flat();
+        scanCopies.clear();
         hashes = new Map();
         rebuild(loaded);
         if (!active()) return onChange();
         const chat = scanChat(ctx().chat ?? [], pending?.type);
         const working = stateForScan(chat, model, stateOptions(chat));
+        for (const entry of loaded) {
+            const k = stKey(entry);
+            const copy = scanEntry(entry, model.byStKey.get(k), working);
+            if (copy !== entry) scanCopies.set(k, copy);
+        }
         // ST skips timed effects on dry runs, and a dry run never has a pending turn.
         const held = pending ? sticky(pending.type, pending.messages) : new Set();
         if (pending) Object.assign(pending, { working, chat, sticky: held });
@@ -239,7 +247,9 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         for (const list of Object.values(lore ?? {})) {
             if (!Array.isArray(list)) continue;
             for (let i = list.length - 1; i >= 0; i--) {
-                if (!keepAtLoad(list[i], model, working, chat, held)) list.splice(i, 1);
+                const entry = scanCopies.get(stKey(list[i])) ?? list[i];
+                if (!keepAtLoad(entry, model, working, chat, held)) list.splice(i, 1);
+                else list[i] = entry;
             }
         }
         onChange();
@@ -270,13 +280,6 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         // there is a genuinely new rider. ST still decides whether it activates (budget, filters, groups).
         let attempts = scanAttempts.get(map);
         if (!attempts) { attempts = new Set(); scanAttempts.set(map, attempts); }
-        // The user message is present now. An alias can request the original once,
-        // through the same bounded ST pass as a rider, including native budget checks.
-        for (const entry of model.logic.length ? args.sortedEntries ?? [] : []) {
-            const k = stKey(entry);
-            if (map.has(k) || attempts.has(k)) continue;
-            if (aliasRequest(entry, model.byStKey.get(k), working, chat, globals)) out.force.push(k);
-        }
         const riders = [];
         for (const k of out.force) {
             if (attempts.has(k)) continue;

@@ -1,3 +1,4 @@
+import { arrangeAliases } from './aliases.js';
 import { bookIds, writeConfig } from '../../book.js';
 import { rawConfig } from '../../engine/model.js';
 import { getStringHash } from '../../engine/util.js';
@@ -78,6 +79,8 @@ export function readGraph(data, openings, layout = {}) {
     }
     const ids = Object.keys(rules);
     const required = connected(rules);
+    const aliasPacks = new Set(ids.flatMap(k => rules[k].aliases?.map(a => a.pack) ?? []));
+    for (const id of aliasPacks) if (!rules[id]?.pack) throw Error('Missing alias pack ' + id);
     let y = 24;
     for (const [key, card] of Object.entries(layout.cards ?? {})) {
         const height = layout.frames?.[key.slice(3)]?.h ?? 60;
@@ -99,6 +102,7 @@ export function readGraph(data, openings, layout = {}) {
             cards['id:' + k] = structuredClone(layout.cards?.['id:' + k] ?? { x: base.x, y: base.y + 84 + i * 84, placed: true });
         });
         if (r.pack && !layout.frames?.[id]) r.frame.h = Math.max(180, 84 + children.length * 84);
+        if (aliasPacks.has(id)) arrangeAliases(rules,id,k => cards['id:' + k],() => false);
         y = Math.max(y, base.y + (r.frame?.h ?? 60) + 48);
     }
     return { rules, cards, taken };
@@ -153,7 +157,7 @@ export function stageGraph(data, before, next, template, all = false) {
         syncNative(draft, e, patch, created);
         const logic = { ...config?.logic };
         if (functional && (created || prev.off !== r.off)) logic.enabled = !r.off;
-        for (const k of ['parent', 'moment', 'pack', 'by', 'delay', 'fields', 'text']) {
+        for (const k of ['parent', 'moment', 'pack', 'by', 'delay', 'fields', 'text', 'aliases']) {
             if (same(prev?.[k], r[k])) continue;
             if (r[k] === undefined) delete logic[k];
             else logic[k] = r[k];

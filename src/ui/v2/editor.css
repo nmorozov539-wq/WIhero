@@ -323,13 +323,52 @@
 }
 
 .hero-workspace .vp.focusing { background-image: none; }
-.hero-workspace .card[data-strategy]::before {
+.hero-workspace :is(.card,.alias-card)[data-strategy]::before {
     content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px;
     width: 4px; background: var(--s-key); border-radius: 4px; pointer-events: none;
 }
-.hero-workspace .card[data-strategy="perm"]::before { background: var(--s-perm); }
-.hero-workspace .card[data-strategy="vec"]::before { background: repeating-linear-gradient(var(--s-vec) 0 5px, transparent 5px 8px); }
+.hero-workspace :is(.card,.alias-card)[data-strategy="perm"]::before { background: var(--s-perm); }
+.hero-workspace :is(.card,.alias-card)[data-strategy="vec"]::before { background: repeating-linear-gradient(var(--s-vec) 0 5px, transparent 5px 8px); }
 .hero-workspace #pack-name::placeholder { color: #b8bac5; opacity: .48; }
 .hero-workspace .pack-preview { position: absolute; border: 2px dashed var(--pack); background: color-mix(in srgb,var(--pack) 12%,transparent); pointer-events: none; z-index: 8; }
 .pselacts { flex-wrap: wrap; }
 .hero-workspace .drop-outline { position: absolute; border: 2px dashed var(--accent); border-radius: 10px; pointer-events: none; z-index: 8; }
+.note-tab .teaching, .note-tab .writer-options { display: block; color: var(--muted); font: 13px/1.45 var(--sans); margin-top: 8px; }
+.note-tab .writer-options summary { cursor: pointer; color: var(--accent); padding: 6px 0; }
+.note-tab .writer-options label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: 4px; }
+.note-tab .writer-options select { color: var(--fg); background: var(--tint); padding: 7px; border-radius: 8px; max-width: 60%; }
+.note-tab .writer-options pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.hero-workspace .sockets > span[data-side] { position: absolute; transform: translate(-50%, -50%); right: auto; bottom: auto; padding: 0; align-items: center; }
+.hero-workspace .sockets > span[data-side=left], .hero-workspace .sockets > span[data-side=right] { flex-direction: column; top: 50%; left: 0; }
+.hero-workspace .sockets > span[data-side=right] { left: 100%; }
+.hero-workspace .sockets > span[data-side=top], .hero-workspace .sockets > span[data-side=bottom] { flex-direction: row; left: 50%; top: 0; }
+.hero-workspace .sockets > span[data-side=bottom] { top: 100%; }
+.hero-workspace .sockets .fields:is([data-side=left],[data-side=right]) { height: 95%; }
+.hero-workspace .sockets .fields:is([data-side=top],[data-side=bottom]) { width: 90%; }
+.hero-workspace .shape-tools .row label { flex: 1; margin: 0; }
+.hero-workspace .shape-tools input[type=range] { accent-color: var(--tone); }
+.hero-workspace .vp.shaping :is(.card, .card *, .pack-size) { pointer-events: none; }
+
+/* Only the activation stripe carries strategy color. The outline and arrow
+   distinguish an alias from a movable original at any zoom. */
+.hero-workspace .alias-card {
+    position:absolute; z-index:3; border:1.5px dashed #aaaab5; border-radius:12px;
+    background:var(--card,#303138); color:var(--fg); padding:6px 12px 6px 16px;
+    text-align:left; font-size:14px; cursor:pointer;
+}
+.hero-workspace .alias-card :is(b,small), .alias-row span {
+    display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.hero-workspace .alias-card small { margin-top:4px; color:var(--muted); font-size:12px; }
+.hero-workspace .alias-card:is(:hover,.current,:focus-visible) { outline:2px solid currentColor; }
+.hero-workspace .alias-card.ghost-alias { pointer-events:none; opacity:.76; z-index:9; }
+.hero-workspace #alias-priority { width:104px; }
+.hero-workspace #alias-tie { color:var(--gold); font-size:13px; }
+.hero-workspace #sheet[data-view=alias] .actions { flex-wrap:wrap; }
+.hero-workspace #sheet[data-view=alias] .actions button { padding:0 6px; }
+.alias-row {
+    display:flex; align-items:center; gap:8px; justify-content:space-between;
+    margin:0 8px 4px 26px; padding:6px 10px; min-height:36px; width:calc(100% - 34px);
+    border:1px dashed var(--line); border-radius:8px; color:var(--muted); font-size:13px;
+}
+.alias-row:hover { color:var(--fg); }

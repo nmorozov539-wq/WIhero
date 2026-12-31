@@ -46,7 +46,18 @@ try {
     await tap('[aria-label="New entry"]');
     await ui.locator('.dlg input').fill('Stage');
     await ui.locator('.dlg').getByText('Create',{exact:true}).tap();
-    assert.equal(await ui.locator('.card .grip:not(.gicon):visible').count(),0);
+    await tap('.finish-note');
+    assert.equal(await ui.locator('.card').count(),0, 'drawer creation must not place a card');
+    const session = await page.context().newCDPSession(page);
+    const hold = async (x,y) => {
+        await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        await page.waitForTimeout(600);
+        await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await tap('.placeoffer');
+    };
+    await hold(180,315);
+    await tap('.sheet .opt:has-text("Stage")');
+    await card('entry1');
     await act('params');
     await tap('.delays summary');
     await ui.locator('#native-delay').fill('4');
@@ -58,6 +69,15 @@ try {
     await ui.locator('#pack-name').fill('Show');
     await act('packname');
     await act('home');
+    await piece('alias');
+    await card('entry1');
+    await card('pack1');
+    await ui.locator('#alias-mode').selectOption('perm');
+    await act('savealias');
+    await tap('.alias-card');
+    assert.equal(await ui.locator('#alias-mode').inputValue(),'perm');
+    await act('removealias');
+    assert.equal(await ui.locator('.alias-card').count(),0);
     await piece('moment');
     await card('pack1');
     await ui.locator('#moment-name').fill('Call');
@@ -133,6 +153,15 @@ try {
     await tap('.panelBtn');
     assert.match(await ui.locator('.bookpick').innerText(),/Not Logic V2/);
     assert.deepEqual(await page.evaluate(()=>wihero.library.peek('WIHero-N1')),old);
+    await tap('.panelBtn');
+    await hold(160,280);
+    await tap('.sheet .opt:has-text("New entry here")');
+    await ui.locator('.dlg input').fill('Long press');
+    await ui.locator('.dlg').getByText('Create',{exact:true}).tap();
+    await act('home');
+    await page.waitForTimeout(300); // allow the inspector's focus animation to settle
+    const created = await ui.locator('.card:has-text("Long press")').boundingBox();
+    assert.ok(Math.abs(created.x+created.width/2-160)<10 && Math.abs(created.y+created.height/2-280)<10);
     await page.setViewportSize({width:844,height:390});
     await page.waitForTimeout(150);
     assert.deepEqual(errors,[]);

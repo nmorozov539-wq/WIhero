@@ -259,3 +259,75 @@ test('mixed alternatives share one delay and only the complete Once row latches'
     chat.splice(-2);
     assert.equal(turn('lost'), 'waiting');
 });
+
+test('V2 teaches by default and respects a book that explicitly opts out', () => {
+    const field = entry('report', { fields: [{ id:'status', label:'Status', by:'char' }] });
+    for (const manifest of [undefined, {}, {teach:{on:false,depth:3}}]) {
+        const model = buildModel(manifest ? [entry('meta',{manifest},true),field] : [field]);
+        assert.deepEqual(model.writers.get('B').teach, manifest?.teach ?? {on:true,depth:1});
+        assert.deepEqual(stateForScan([user('[Status: Done]')], model).fieldEvents,[]);
+    }
+});
+
+test('a closing Moment inside Presentation only listens while the pack is open', () => {
+    const model = buildModel([
+        entry('show',{pack:true,when:[{char:'PG.png',greeting:0}],until:[{moment:'done'}]},true),
+        entry('done',{moment:true,parent:'show',by:'user'},true),
+    ]);
+    assert.deepEqual(model.issues,[]);
+    for (const greeting of [null,'@PG.png:0']) {
+        const state = stateForScan([user('done')], model, {greeting});
+        assert.equal(state.logic['B/show'].status,greeting ? 'closed' : 'waiting');
+        assert.equal(state.logic['B/done'].status,greeting ? 'closed' : 'waiting');
+    }
+});
+
+test('winning pack lends Open to a waiting member, links and trackers without changing its own gate', () => {
+    const entries = [
+        entry('home',{pack:true,when:[open('later')]},true), entry('later',{},true),
+        entry('visit',{pack:true,until:[{moment:'leave'}]},true),
+        entry('leave',{moment:true},true),
+        entry('actor',{parent:'home',fields:[{id:'mood',label:'Mood',by:'char'}],aliases:[{pack:'visit'}]}),
+        entry('audience',{when:[open('actor')],live:true}),
+        entry('history',{when:[open('actor')]}),
+    ];
+    for (const list of [entries,[...entries].reverse()]) {
+        const {model,state,read} = run(list);
+        assert.deepEqual(model.issues,[]);
+        assert.equal(read('actor').status,'open');
+        assert.equal(read('audience').status,'open');
+        assert.deepEqual(state.logic['B/actor'].teach,['B/actor|f:mood']);
+        const chat = [];
+        reply(model,chat,'[Mood: calm]');
+        const after = stateForScan([...chat,user('leave')],model);
+        assert.equal(after.logic['B/actor'].status,'waiting');
+        assert.deepEqual(after.logic['B/actor'].teach,[]);
+        assert.equal(after.logic['B/actor'].values['B/actor|f:mood'],'calm');
+        assert.equal(after.logic['B/audience'].status,'waiting');
+        assert.equal(after.logic['B/history'].status,'open');
+    }
+});
+
+test('aliases cannot bypass Off, Closed or a closed parent', () => {
+    const alias = {aliases:[{pack:'visit',permanent:true}]};
+    const {read,state} = run([entry('visit',{pack:true},true),entry('end'),
+        entry('home',{pack:true,until:[open('end')]},true),entry('member',{...alias,parent:'home'}),
+        entry('off',alias,true),entry('done',{...alias,until:[open('end')]})]);
+    for (const id of ['member','off','done']) {
+        assert.equal(read(id).status,id === 'off' ? 'off' : 'closed');
+        assert.deepEqual(state.logic['B/'+id].aliases,[]);
+    }
+});
+
+test('first alias wins a priority tie, and alias access does not latch the original delay', () => {
+    const {model,state} = run([
+        entry('one',{pack:true,until:[{moment:'stop'}]},true),
+        entry('two',{pack:true,until:[{moment:'stop'}]},true),
+        entry('stop',{moment:true},true),
+        entry('actor',{delay:3,aliases:[{pack:'two',priority:100},{pack:'one'}]}),
+    ]);
+    assert.deepEqual(state.logic['B/actor'].aliases,[0]);
+    const after = stateForScan([user('stop')],model);
+    assert.equal(after.logic['B/actor'].status,'waiting');
+    assert.equal(after.logic['B/actor'].elapsed,0);
+});

@@ -300,6 +300,23 @@ export function createHeroPanel(A) {
                     list.append(box);
                 }
             }
+            const markSelection = (r, e) => {
+                const checked = H.psel.has(e.uid);
+                r.classList.add('selmode');
+                r.classList.toggle('sel', checked);
+                r.setAttribute('role', 'checkbox');
+                r.setAttribute('aria-checked', String(checked));
+                const ck = el('span', 'pck');
+                ck.innerHTML = checked ? ic('check', 's') : '';
+                r.append(ck);
+                r.addEventListener('click', ev => {
+                    if (desk && dragged(ev)) return;
+                    if (checked) H.psel.delete(e.uid);
+                    else H.psel.add(e.uid);
+                    fill();
+                    light();
+                });
+            };
             // The book's Moments (CONCEPTS 3.13), under the greetings: the only list they are in.
             const moments = sortEntries(momentsOf(book, st.data), 'az').filter(e => !needle || titleOf(e).toLowerCase().includes(needle) || (e.key ?? []).some(k => String(k).toLowerCase().includes(needle)));
             if (moments.length) {
@@ -314,6 +331,11 @@ export function createHeroPanel(A) {
                         const key = cardKey(e);
                         const r = el('div', 'prow greet moment');
                         r.dataset.key = key;
+                        const selectable = rawConfig(e)?.logic?.moment;
+                        if (selectable) {
+                            shownEntries.push(e);
+                            if (H.psel) markSelection(r, e);
+                        }
                         const nm = el('span', 'nm');
                         nm.append(el('b', '', titleOf(e)), el('small', '', rawConfig(e)?.logic?.pack ? 'Pack' : (e.key ?? []).map(k => `“${k}”`).join(' · ') || 'no phrases yet'));
                         r.append(nm);
@@ -322,9 +344,12 @@ export function createHeroPanel(A) {
                         const place = () => { showOnCanvas(book, key); };
                         const gd = btn(`dotc${placed ? ' in' : ''}`, html`<i></i>`, ev => { ev.stopPropagation(); if (!dragged(ev)) place(); }, placed ? `Show ${titleOf(e)} on the canvas` : `Place ${titleOf(e)} on the canvas`);
                         explainNode(gd, 'shell.panel.dot', { title: placed ? `Show ${titleOf(e)} on the canvas` : `Place ${titleOf(e)} on the canvas` });
-                        if (desk) { dotDrag(r, key, titleOf(e)); r.classList.toggle('on', H.insp?.key === key); } else dotDrag(gd, key, titleOf(e));
+                        dotDrag(desk ? r : gd, key, titleOf(e), H.psel && selectable ? e.uid : undefined);
                         r.append(gd);
-                        r.addEventListener('click', ev => { if (desk && dragged(ev)) return; if (placed || desk) inspect(book, key); else place(); });
+                        if (!H.psel || !selectable) {
+                            if (desk) r.classList.toggle('on', H.insp?.key === key);
+                            r.addEventListener('click', ev => { if (desk && dragged(ev)) return; if (placed || desk) inspect(book, key); else place(); });
+                        }
                         const canOpen = placed || desk;
                         explainNode(r, canOpen ? 'shell.panel.row' : 'shell.panel.dot', canOpen
                             ? { title: titleOf(e), text: desk ? `Inspects ${titleOf(e)} on the canvas. Nothing is changed.` : `Opens ${titleOf(e)} in a tab of its own. Nothing is changed.` }
@@ -356,17 +381,7 @@ export function createHeroPanel(A) {
                     const key = cardKey(e);
                     const r = el('div', `prow st-${strategyOf(e)}`);
                     r.dataset.key = key;
-                    if (H.psel) {
-                        // Selecting: a tap picks the row; its dot still drags, carrying every picked entry with it.
-                        const on = H.psel.has(e.uid);
-                        r.classList.add('selmode');
-                        r.classList.toggle('sel', on);
-                        r.setAttribute('role', 'checkbox');
-                        r.setAttribute('aria-checked', String(on));
-                        const ck = el('span', 'pck');
-                        ck.innerHTML = on ? ic('check', 's') : '';
-                        r.append(ck);
-                    }
+                    if (H.psel) markSelection(r, e);
                     r.append(el('span', 'nm', titleOf(e)));
                     const model = canvas()?.view?.m;
                     if (model?.byId(key)?.problem) { const b = el('span', 'pbang', '!'); b.title = 'This entry has a problem'; r.append(b); }
@@ -387,9 +402,7 @@ export function createHeroPanel(A) {
                         }, { icon: 'trash', danger: true, explain: { key: 'blocked.command', title: 'Delete', text: 'Deletes this entry.' } }));
                     }, { help: desk ? null : 'Or drag its dot onto the canvas to place it where you drop it.' });
                     if (H.psel) {
-                        const toggle = () => { H.psel.has(e.uid) ? H.psel.delete(e.uid) : H.psel.add(e.uid); fill(); light(); };
                         dotDrag(desk ? r : d, key, titleOf(e), e.uid);
-                        r.addEventListener('click', ev => { if (desk && dragged(ev)) return; toggle(); });
                     } else if (desk) {
                         // Desktop: click inspects, double-click opens its tab, right-click is the menu, drag the row to place it.
                         dotDrag(r, key, titleOf(e));
@@ -406,6 +419,21 @@ export function createHeroPanel(A) {
                         ? { title: titleOf(e), text: 'Picks this entry for a bulk action.' }
                         : { title: titleOf(e), text: desk ? `Inspects ${titleOf(e)} on the canvas. Nothing is changed.` : `Opens ${titleOf(e)} in a tab of its own. Nothing is changed.` });
                     box.append(r);
+                    if (!H.psel && graph()) {
+                        const aliases = rawConfig(e)?.logic?.aliases;
+                        if (!Array.isArray(aliases)) continue;
+                        aliases.forEach((a,i) => {
+                            const pack = graph().aliasPack(a.pack);
+                            if (!pack) return;
+                            const sub = btn('alias-row',html`<span>↗ ${pack}</span><small>${a.priority ?? 100}</small>`, () => {
+                                H.panel = false;
+                                if (!desk) panelState();
+                                graph().openAlias(key,i);
+                            });
+                            sub.title = titleOf(e) + ' alias in ' + pack;
+                            box.append(sub);
+                        });
+                    }
                 }
             };
             folderRows(tree, list);
@@ -447,6 +475,9 @@ export function createHeroPanel(A) {
             };
             act('tag', 'Pack', () => batch('packSelection'));
             act('x', 'Take off', () => batch('remove'));
+            // Functional Moments must stay disabled in native World Info.
+            bar.append(head, acts);
+            if (uids.some(u => rawConfig(st.data.entries[u])?.logic?.moment)) return;
             act('move', 'Move', () => folderSheet(book, null, f => {
                 for (const u of uids) if (st.data.entries[u]) setFolder(settings, book, st.data.entries[u], f);
                 saveSettings();
@@ -456,7 +487,6 @@ export function createHeroPanel(A) {
             act('on', 'On', () => library.change(book, d => { for (const u of uids) if (d.entries[u]) d.entries[u].disable = false; }));
             act('off', 'Off', () => library.change(book, d => { for (const u of uids) if (d.entries[u]) d.entries[u].disable = true; }));
             act('edit', 'Edit…', () => bulkEdit(book, uids));
-            bar.append(head, acts);
         };
         p.append(bar);
 

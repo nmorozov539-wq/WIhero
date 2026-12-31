@@ -120,9 +120,12 @@ export function createLibrary({
     const operations = new Map();
     const revision = name => revisions.get(name) ?? { dirty: 0, saved: 0 };
     const isDirty = name => revision(name).dirty !== revision(name).saved;
-    function dirty(name) {
+    function requireWrite(name) {
         const r = revision(name);
         revisions.set(name, { ...r, dirty: r.dirty + 1 });
+    }
+    function dirty(name) {
+        requireWrite(name);
         bumpBook(name);
         version++;
     }
@@ -422,8 +425,9 @@ export function createLibrary({
         const base = bases.get(name);
         if (mine && base && base === dataJson) {
             // Native requests serialize before awaiting fetch, but emit their mutable cached object afterwards.
-            // Even equal event content can describe an older in-flight write: confirm our latest copy again.
-            dirty(name);
+            // Confirm the latest copy again without invalidating the mounted graph.
+            // No content changed in this branch, only the pending write revision.
+            requireWrite(name);
             schedule(name);
             return;
         }

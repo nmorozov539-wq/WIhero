@@ -94,7 +94,7 @@ export function arrange(m, memory, center, dir = TB) {
  * only redoes the ones whose ends, shape or nearby cards changed: Hero mode redraws the canvas on every tap (open the
  * inspector, pick a piece), and routing every link again was most of a tap's time on a phone.
  */
-const LINKS = createLinkEngine({ grid: G });
+const defaultLinks = createLinkEngine({ grid: G });
 /** Where a link's hand-made shape is kept: on its source card, `canvas.cards[<from>].links[<this>]`. */
 export const linkKey = x => `${x.fromPort}>${x.to}${x.mask != null ? `@${x.mask}` : ''}`;
 
@@ -177,6 +177,9 @@ export { pinchCamera } from './canvas-touch.js';
 export { MAGNET, nearCard } from './canvas-input.js';
 
 export function mountCanvas(vp, d) {
+    // A custom graph supplies its own routes. Picking and shape edits must use
+    // the same engine and link IDs as the visible paths.
+    const LINKS = d.router ?? defaultLinks;
     const world = el('div', 'world');
     vp.append(world);
     const tools = el('div', 'canvas-tools');
@@ -329,7 +332,7 @@ export function mountCanvas(vp, d) {
             const n = Math.min(2, r.e.masks.length);
             obstacles.push({ id: `${r.key}#stack`, x: r.x, y: r.y - 6 * n, w: CW + 6 * n, h: CH }, { id: `${r.key}#nav`, x: r.nav.x, y: r.nav.y, w: r.nav.w, h: r.nav.h });
         }
-        LINKS.setObstacles(obstacles);
+        if (!d.router) LINKS.setObstacles(obstacles);
 
         // Larger frames first: an inner frame must not cover another pack's higher header band.
         const frames = [...R.values()].filter(r => r.pack).sort((a, b) => b.w * b.h - a.w * a.h);
@@ -491,6 +494,7 @@ export function mountCanvas(vp, d) {
         CV.queue = queue;
         const linkIds = new Set();
         const drawEdge = (x, endPt, endN, rawEnd, then = null) => {
+            if (d.router) return;
             const a = portOf(x.from, x.fromPort);
             if (!a) return;
             const end = rawEnd ?? endPt;
@@ -714,7 +718,7 @@ export function mountCanvas(vp, d) {
                 if (disposed || paused || token !== linkSeq || CV !== view) return;
                 later(next, 120);
             });
-        } else drawQueued();
+        } else if (!d.router) drawQueued();
 
         // Ports, on top of the cards: socket = in, knob = out (VISUAL 7.2).
         for (const [key, ports] of P) {
@@ -758,6 +762,7 @@ export function mountCanvas(vp, d) {
         if (d.desk && focusKey) applyFocus(focusKey);
         // Phones have no hover: the card whose inspector is open is the focused one, and the rest dims as on desktop.
         if (!d.desk) phoneFocus();
+        d.routeLinks?.();
         drawShaping();
         perf.end(drawAt);
     }
@@ -944,8 +949,7 @@ export function mountCanvas(vp, d) {
         saveCamera();
     }
 
-    function centerOn(key, flash = true) {
-        const p = memory().cards[key];
+    function centerOn(key, flash = true, p = memory().cards[key]) {
         if (!p || !Number.isFinite(p.x)) return;
         const v = camera() ?? (cam = { tx: 20, ty: 20, scale: 0.8 });
         v.scale = Math.max(v.scale, 0.8);
@@ -965,7 +969,7 @@ export function mountCanvas(vp, d) {
     // Only these handles catch a drag; the line itself still pans, so links never become places a finger gets stuck.
     let SH = null; // { sel: { kind, from, to, seg, dot }, l: the CV.links entry, q: its queued def }
     function selLink(sel) {
-        return CV?.links.find(l => l.kind === sel.kind && l.from === sel.from && l.to === sel.to && (l.mask ?? null) === (sel.mask ?? null)) ?? null;
+        return CV?.links.find(l => sel.id ? l.id === sel.id : l.kind === sel.kind && l.from === sel.from && l.to === sel.to && (l.mask ?? null) === (sel.mask ?? null)) ?? null;
     }
     function drawShaping() {
         vp.classList.remove('shaping');
@@ -1001,11 +1005,12 @@ export function mountCanvas(vp, d) {
         applyView();
         saveCamera();
     }
-    const storedShape = () => normalize(memory().cards[SH.l.from]?.links?.[SH.l.key] ?? null);
+    const shapeStore = d.router ? 'routes' : 'links';
+    const storedShape = () => normalize(memory().cards[SH.l.from]?.[shapeStore]?.[SH.l.key] ?? null);
     function writeShape(shape) {
         const c = (memory().cards[SH.l.from] ??= {});
-        if (shape) (c.links ??= {})[SH.l.key] = shape;
-        else if (c.links) { delete c.links[SH.l.key]; if (!Object.keys(c.links).length) delete c.links; }
+        if (shape) (c[shapeStore] ??= {})[SH.l.key] = shape;
+        else if (c[shapeStore]) { delete c[shapeStore][SH.l.key]; if (!Object.keys(c[shapeStore]).length) delete c[shapeStore]; }
         SH.q.def.shape = shape;
     }
     /** The link's points in order: its start, each dot, its end. */

@@ -169,6 +169,164 @@ try {
     assert.ok(await parent(4));
     assert.equal(await parent(4),await parent(5));
     ok('Pack chip wraps unplaced drawer selection');
+    // A Moment and a tracker close the same pack through different OR branches.
+    await page.goto(BASE+'?reset');
+    await $('.tab').first().waitFor();
+    await page.evaluate(async book => {
+        await wihero.library.get(book);
+        wihero.library.change(book,d => {
+            const set = (uid,id,logic) => {
+                const e = d.entries[uid];
+                e.extensions = {wihero:{id,logic}};
+                e.disable = !!(logic.pack || logic.moment);
+                e.key = logic.moment ? ['Finished'] : [];
+                e.constant = false;
+            };
+            set(0,'stage',{pack:true,until:[[{moment:'end'}],[{id:'report',field:'state',op:'=',value:'done'}]]});
+            set(1,'end',{moment:true,by:'user'});
+            set(2,'report',{fields:[{id:'state',label:'Status'}],parent:'stage'});
+            return true;
+        },{quiet:true});
+        const card = (x,y) => ({x,y,placed:true});
+        const prefs = wihero.settings.books[book] ??= {defaults:{},folders:{}};
+        prefs.v2 = {manual:true,frames:{stage:{w:264,h:396}},cards:{
+            'id:stage':card(576,72),'id:end':card(60,108),'id:report':card(600,288),
+            'id:native3-1':card(60,360),'id:native4-1':card(60,480),
+        }};
+        const S = wihero.app.state;
+        S.mode = 'hero';
+        S.hero.book = book;
+        S.hero.active = 'canvas';
+        wihero.app.refresh();
+    },book);
+    const node = id => $('.card[data-id="id:'+id+'"]');
+    await node('stage').waitFor();
+    for (const id of ['native3-1','native4-1']) await node(id).click({modifiers:['Shift']});
+    await node('native3-1').click();
+    await action('takeoff');
+    assert.equal(await $('.vp .card').count(),3);
+    ok('Inspector takes the entire selection off the canvas');
+    const branch = $('.lhit[data-lid^="end|"]');
+    assert.equal(await $('.routed .lhit').count(),2);
+    // Click the lower branch where the tracker's wider hit area covers it.
+    const overlap = await branch.evaluate(p => {
+        const root = p.getRootNode();
+        for (let i = 1; i < p.getTotalLength() - 12; i++) {
+            const pt = p.getPointAtLength(i).matrixTransform(p.getScreenCTM());
+            const hits = root.elementsFromPoint(pt.x,pt.y);
+            if (hits[0]?.dataset.lid?.startsWith('report|') && hits.includes(p)) return {x:pt.x,y:pt.y};
+        }
+    });
+    assert.ok(overlap);
+    await page.mouse.click(overlap.x,overlap.y);
+    await $('#sheet [data-action="state/happened"]').waitFor();
+    await action('home');
+    const pickBranch = async () => {
+        await page.waitForTimeout(300);
+        const {x,y} = await branch.evaluate(p => {
+            const pt = p.getPointAtLength(p.getTotalLength()*.45).matrixTransform(p.getScreenCTM());
+            return {x:pt.x,y:pt.y};
+        });
+        await page.mouse.click(x,y);
+        await action('shape');
+    };
+    const layout = () => page.evaluate(book => wihero.settings.books[book].v2.cards['id:end'],book);
+    const current = () => page.evaluate(book => wihero.library.peek(book),book);
+    const original = await current();
+    await pickBranch();
+    await action('curve/step');
+    await $('select[data-side=states]').selectOption('bottom');
+    await page.waitForTimeout(300);
+    const mid = await $('.hhit[data-ghost]').first().boundingBox();
+    const x = mid.x+mid.width/2, y = mid.y+mid.height/2;
+    await drag(x,y,x+12,y+48);
+    await $('.hhit[data-dot]').waitFor();
+    await action('saveroute');
+    const saved = await layout();
+    assert.equal(saved.sides.states,'bottom');
+    assert.equal(Object.values(saved.routes)[0].dots.length,1);
+    assert.deepEqual(await current(),original);
+    await pickBranch();
+    await action('resetroute');
+    await $('.shape-tools [data-action=home]').click();
+    assert.deepEqual(await layout(),saved);
+    ok('Select and reshape an OR branch, save locally and cancel reset');
+    await node('stage').click();
+    await action('members');
+    await action('join/end');
+    assert.equal(await parent(1),'stage');
+    assert.equal((await current()).entries[1].disable,true);
+    assert.deepEqual((await layout()).routes,saved.routes);
+    ok('A Moment can join the pack it closes without losing its route');
+    await action('home');
+    await $('[aria-label="Select entries"]').click();
+    await $('.prow.moment[data-key="id:end"]').click();
+    await row(3).click();
+    assert.equal(await $('.pselhead .cnt').textContent(),'2 selected');
+    await $('.pselacts button:has-text("Place")').click();
+    await node('native3-1').waitFor();
+    await $('[aria-label="Select entries"]').click();
+    await $('.prow.moment[data-key="id:end"]').click();
+    await row(3).click();
+    await $('.pselacts button:has-text("Take off")').click();
+    await $('.sheet .opt:has-text("Take off 1 unconnected")').click();
+    assert.equal(await $('.vp .card').count(),3);
+    assert.equal(await parent(1),'stage');
+    ok('Mixed drawer selection protects connected Moments');
+    await row(3).locator('.dotc').click();
+    const alias = $('.alias-card[data-alias="native3-1"]');
+    const originalCard = node('native3-1');
+    const aliasPiece = $('.pchip[data-piece=alias]');
+    await aliasPiece.click();
+    await originalCard.click();
+    await node('stage').click();
+    await $('#alias-priority').fill('240');
+    await $('#alias-mode').selectOption('keys');
+    await $('#alias-keys').fill('invite\nMargaux');
+    await $('#alias-secondary').fill('ticket');
+    await $('#alias-logic').selectOption('3');
+    await $('#alias-probability').fill('65');
+    await action('savealias');
+    await alias.waitFor();
+    assert.equal(await alias.evaluate(el => getComputedStyle(el).borderTopStyle),'dashed');
+    const aliasData = async () => (await current()).entries[3].extensions.wihero.logic.aliases;
+    assert.deepEqual(await aliasData(),[{pack:'stage',priority:240,keys:['invite','Margaux'],secondary:['ticket'],selectiveLogic:3,probability:65}]);
+    await $('.prow[data-key="id:native3-1"] + .alias-row').click();
+    assert.equal(await $('#alias-priority').inputValue(),'240');
+    await $('#alias-mode').selectOption('perm');
+    await action('savealias');
+    assert.equal(await alias.getAttribute('data-strategy'),'perm');
+    await alias.click();
+    await action('removealias');
+    assert.equal(await aliasData(),undefined);
+    await $('.histbtns button').first().click();
+    await alias.waitFor();
+    await alias.click();
+    await action('removealias');
+    ok('Alias strategy, priority, native overrides, drawer, removal and undo');
+    const center = async el => {
+        const r = await el.boundingBox();
+        return [r.x+r.width/2,r.y+r.height/2];
+    };
+    await aliasPiece.click();
+    const originPoint = await center(originalCard);
+    await drag(...originPoint,...await center(node('stage')));
+    await action('savealias');
+    await alias.waitFor();
+    assert.deepEqual(await center(originalCard),originPoint);
+    assert.equal(await parent(3),undefined);
+    ok('Drag an alias into a pack without moving the original');
+    await alias.click();
+    await action('removealias');
+    await $('[aria-label="Fit to screen"]').click();
+    for (const id of ['native3-1','report']) await node(id).click({modifiers:['Shift']});
+    await aliasPiece.click();
+    await node('stage').click();
+    assert.equal(await $('.alias-card').count(),2);
+    assert.equal(await parent(2),'stage');
+    await $('.histbtns button').first().click();
+    assert.equal(await $('.alias-card').count(),0);
+    ok('Batch alias creation retains pack membership and undoes in one step');
     assert.deepEqual(errors,[]);
 } catch (error) {
     console.error(errors);

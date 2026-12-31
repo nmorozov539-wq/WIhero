@@ -47,7 +47,6 @@ export function compileLogic(nodes, options, report, greetingInfo) {
         check(!node.functional || !(c.text || c.fields || c.masks || c.aliases), 'functional entries cannot own lore');
         check(!c.pack || !c.by, 'packs have no activation strategy');
         check(!c.pack || c.parent === undefined, 'packs cannot nest');
-        check(c.parent === undefined || !c.aliases, 'a pack member cannot have aliases');
         check(c.delay === undefined || (Number.isSafeInteger(c.delay) && c.delay >= 0), 'invalid delay');
         check(!c.by || ['char', 'user'].includes(c.by), 'invalid speaker');
         if (c.moment) {
@@ -147,11 +146,17 @@ export function compileLogic(nodes, options, report, greetingInfo) {
             node.masks.push({ name: m.name, content: m.content, opens: [], closes: [], key: node.key + '|m:' + m.name, gate: gate(m.when, 'mask:' + m.name, m.live) });
         }
         for (const [i, a] of list(c.aliases, 'aliases').entries()) {
-            allowed(a, ['pack', 'permanent', 'keys', 'when', 'live']);
-            check(a.permanent === undefined || typeof a.permanent === 'boolean', 'invalid alias strategy');
-            check(!(a.permanent && a.keys), 'choose one alias strategy');
-            check(a.keys === undefined || (Array.isArray(a.keys) && a.keys.every(k => typeof k === 'string' && k.trim())), 'invalid alias keywords');
-            node.aliases.push({ pack: pack(a.pack), permanent: a.permanent === true, keys: a.keys, gate: gate(a.when, 'alias:' + i, a.live) });
+            // Keep reading early V2 books with gated aliases. New aliases are pack-only.
+            allowed(a, ['pack', 'priority', 'permanent', 'vectorized', 'keys', 'secondary', 'selectiveLogic', 'probability', 'when', 'live']);
+            const priority = a.priority ?? 100;
+            check(Number.isSafeInteger(priority), 'invalid alias priority');
+            for (const k of ['permanent', 'vectorized']) check(a[k] === undefined || typeof a[k] === 'boolean', 'invalid alias strategy');
+            check(!(a.permanent && (a.keys || a.vectorized)), 'choose one alias strategy');
+            for (const keys of [a.keys, a.secondary]) check(keys === undefined ||
+                (Array.isArray(keys) && keys.every(k => typeof k === 'string' && k.trim())), 'invalid alias keywords');
+            check(a.selectiveLogic === undefined || [0,1,2,3].includes(a.selectiveLogic), 'invalid secondary keyword rule');
+            check(a.probability === undefined || (Number.isInteger(a.probability) && a.probability >= 0 && a.probability <= 100), 'invalid alias probability');
+            node.aliases.push({ ...a, priority, pack: pack(a.pack), gate: gate(a.when, 'alias:' + i, a.live) });
         }
         for (const text of [c.text ?? node.content, ...node.masks.map(m => m.content)]) {
             for (const [, id] of text.matchAll(/{{field:([^}]+)}}/g)) check(node.fields.has(id), 'missing field ' + id);
@@ -159,7 +164,7 @@ export function compileLogic(nodes, options, report, greetingInfo) {
         for (const field of node.fields.values()) {
             if (!writers.has(node.book)) {
                 const { slot } = readWritten(manifests.get(node.book) ?? {});
-                writers.set(node.book, { book: node.book, slots: [], syntax: slot.syntax ?? DEFAULT_SYNTAX, teach: slot.teach ?? { on: false } });
+                writers.set(node.book, { book: node.book, slots: [], syntax: slot.syntax ?? DEFAULT_SYNTAX, teach: slot.teach ?? { on: true, depth: 1 } });
             }
             writers.get(node.book).slots.push(field);
         }
@@ -180,7 +185,7 @@ export function compileLogic(nodes, options, report, greetingInfo) {
     const deps = n => (n.when?.rows ?? [[]]).map(row => [
         ...(n.parent ? [n.parent] : []),
         ...row.flatMap(r => r.moment ? [r.moment] : r.field || r.state === 'open' || r.state === 'waiting' ? [r.key] : []),
-    ]);
+    ]).concat(n.aliases.filter(a => !a.gate).map(a => [a.pack]));
     const pending = new Map(logic.filter(n => !n.blocked).map(n => [n.key, deps(n)]));
     for (let changed = true; changed;) {
         changed = false;
@@ -202,6 +207,10 @@ export function compileLogic(nodes, options, report, greetingInfo) {
     const consumers = new Map();
     for (const node of logic) {
         const refs = node.when?.rows.flat().map(r => r.key ?? r.moment) ?? [];
+        for (const alias of node.aliases ?? []) {
+            refs.push(alias.pack);
+            for (const ref of alias.gate?.rows.flat() ?? []) refs.push(ref.key ?? ref.moment);
+        }
         for (const key of new Set([node.parent, ...refs])) {
             if (!key) continue;
             if (!consumers.has(key)) consumers.set(key, []);

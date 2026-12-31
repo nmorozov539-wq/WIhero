@@ -1,10 +1,12 @@
+import { aliasBoxes, aliasControls, aliasForm, aliasStrategy, arrangeAliases, packAliases } from './aliases.js';
 import { stateForScan } from '../../engine/turn.js';
 import { createLinkEngine } from '../../link-engine/index.js';
 import { mountPieceBar, disposePieceBar, BAR } from '../piecebar.js';
 import { mountCanvas } from '../canvas.js';
 import { canvasBook, LR, CW, CH, snap } from '../canvas-graph.js';
-import { swEl } from '../dom.js';
+import { el, swEl } from '../dom.js';
 import { editParam, paramRow } from '../entry-page.js';
+import { drawRoutes, endpoint, inputKey, outputKey, routeGates, sides, socketSides } from './wires.js';
 import { batchOffset, nearby, overlaps, cardBox, envelope, wrap, shift, fitPack } from './placement.js';
 import { connected, catalogue, readGraph, stageGraph, freshId } from './book.js';
 import { PARAMS, STRATEGY_NAME, paramChanged, paramText, paramValue, setParam, strategyOf } from '../data.js';
@@ -14,7 +16,8 @@ import { ic } from '../icons.js';
 import { buildModel, rawConfig } from '../../engine/model.js';
 
 const pieces = ['opens', 'closes', 'pack', 'moment', 'tracker'].map(k => BAR.find(p => p.k === k));
-const ports = { gin: 'left', cin: 'left', gout: 'right', cout: 'right' };
+pieces.splice(3,0,{ k:'alias', label:'Alias', c:'pack' });
+
 
 export function mountGraph(root, { book, library, history, prefs, template, saveSettings, ctx, active, greetingFp, layer, changed, undo, noteTab, greetings, drawerSelection, explaining, wheel }) {
     const $ = s => root.querySelector(s);
@@ -64,7 +67,6 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     const modes = { when: 'Opens when', until: 'Closes when' };
     const tones = { pack: 'var(--pack)', when: 'var(--p-open)', until: 'var(--p-close)', field: 'var(--p-track)' };
     const refs = gate => gate?.flat() ?? [];
-    const isAny = gate => rows(gate).length > 1;
     let slot, goes, homeRow, homeIndex;
     // A gate is one alternative: a row of conditions judged together, with its own Once met / While true.
     const rows = g => !g?.length ? [] : Array.isArray(g[0]) ? g : [g];
@@ -93,14 +95,29 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     const describe = ref => ref.state === 'started' ? 'Chat started with ' + names[ref.id] + (rules[ref.id].opening.missing ? ' (missing)' : '') :
         ref.state === 'happened' ? names[ref.id] + ' happened' : names[ref.id] + (ref.field ? ' · ' : ' is ') + caption(ref);
     let armed, source, selected, folded = false;
-    for (const c of Object.values(memory.cards)) c.ports = { ...ports };
+    const router = createLinkEngine();
+    let shaping;
     const canvas = mountCanvas(vp, {
-        dir: LR, grid: true,
+        dir: LR, grid: true, router, routeLinks: decorate,
+        shaping: () => shaping?.selection,
+        shapeSet(selection, changed) {
+            if (!shaping) return;
+            Object.assign(shaping.selection, selection);
+            if (changed) draw();
+            else canvas.refreshShaping();
+            shapeControls();
+        },
         book: () => ({ m: graph, memory }), save() { prefs().v2Camera = memory.camera; saveSettings(); }, explaining, wheel,
-        open: k => inspect(key(k)), tapEmpty: home, holdEmpty: home, undo, toast() {},
+        open: k => inspect(key(k)), tapEmpty: home, holdEmpty: placeHere, undo, toast() {},
         tapTarget(hit, point) {
+            if (shaping) return true;
             if (eventPiece(armed) && point) {
                 startEvent(armed, point, hit?.card ? key(hit.card) : packAt(point));
+                return true;
+            }
+            if (armed === 'alias' && aliasSources.length) {
+                const id = hit?.card && key(hit.card);
+                aliasDestination(rules[id]?.pack ? id : point && packAt(point));
                 return true;
             }
             if (armed === 'pack' && point) { newPack(point, hit?.card && key(hit.card)); return true; }
@@ -132,6 +149,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             if (r.uid != null) byUid.set(String(r.uid), id);
             names[id] = r.opening ? greetingTitle(r) : r.pack ? r.frame.name : r.label;
         }
+        socketSides(ids, rules, pos);
         graph = canvasBook({ entries: drawingEntries() });
         for (const node of graph.E) {
             const r = rules[key(node.id)];
@@ -156,12 +174,12 @@ export function mountGraph(root, { book, library, history, prefs, template, save
                 const ports = rules[id].opening ? ['started'] : rules[id].moment ? [...states, 'happened'] : states;
                 dots.innerHTML = '<span class="states">' + ports.map(s => '<i data-output="' + s + '"></i>').join('') + '</span><span class="fields">' +
                     '<i></i>'.repeat(rules[id].fields?.length ?? 0) + '</span>';
+                for (const group of dots.children) group.dataset.side = pos(id).ports[group.className] ?? 'bottom';
                 card.append(dots);
             }
         }
     }
     const world = $('.world');
-    const router = createLinkEngine({ tension: .22, scales: [1, .6], clearance: 10, stub: 14 });
     const states = ['waiting', 'open', 'closed'];
     function dot(ref) {
         const card = cardOf(ref.id);
@@ -174,57 +192,16 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         return { x: (r.left + r.width / 2 - w.left) / canvas.camera.scale, y: (r.top + r.height / 2 - w.top) / canvas.camera.scale };
     }
     function origin(ref) {
-        return { ...center(dot(ref)), n: ref.field ? [0, 1] : [1, 0], card: 'id:' + ref.id };
+        return endpoint(ref.id, center(dot(ref)), pos(ref.id).ports[outputKey(ref)]);
     }
     function wireCards() {
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('class', 'lk routed');
-        svg.setAttribute('width', 1);
-        svg.setAttribute('height', 1);
-        // Keep the existing semicircular input cutouts. The old output knobs
-        // are superseded by the state and field dots.
         for (const knob of world.querySelectorAll('svg.pt [data-port$="out"]')) {
             knob.previousElementSibling?.remove();
             knob.remove();
         }
-        const wires = [];
-        router.setObstacles([...canvas.view.R].map(([id, r]) => ({ ...r, id })));
-        for (const id of ids) for (const kind of Object.keys(modes)) {
-            const items = refs(rules[id][kind]);
-            if (!items.length) continue;
-            const inlet = canvas.view.P.get('id:' + id).get(kind === 'when' ? 'gin' : 'cin');
-            const to = { x: inlet.x, y: inlet.y, n: inlet.n, card: 'id:' + id };
-            if (items.length > 1) {
-                to.x -= 36;
-                junction(world, to.x, to.y, kind, isAny(rules[id][kind]));
-                svg.insertAdjacentHTML('beforeend', `<path stroke="${tones[kind]}" d="M${to.x} ${to.y}h30"/><path class="head" style="fill:${tones[kind]}" d="M${to.x+30} ${to.y}l-8,-4v8Z"/>`);
-            }
-            let slot = 0;
-            const groups = rows(rules[id][kind]);
-            groups.forEach((group, i) => {
-                let end = to;
-                if (groups.length > 1 && group.length > 1) {
-                    end = { ...to, x: to.x - 50, y: to.y + (i - (groups.length - 1) / 2) * 40 };
-                    junction(world, end.x, end.y, kind, false);
-                    svg.insertAdjacentHTML('beforeend', `<path stroke="${tones[kind]}" d="M${end.x} ${end.y}L${to.x} ${to.y}"/>`);
-                }
-                for (const ref of group) {
-                    wires.push({ id: id + '-' + kind + '-' + slot, from: origin(ref), to: end, kind, slot, head: items.length === 1 });
-                    slot++;
-                }
-            });
-        }
-        router.layout(wires);
-        for (const { id, from, to, kind, slot, head } of wires) {
-            const index = canvas.view.links.push({ kind: kind === 'when' ? 'open' : 'close', from: from.card, to: to.card, id, slot }) - 1;
-            const path = router.path(id).d;
-            const color = tones[kind];
-            svg.insertAdjacentHTML('beforeend', '<g data-of="' + from.card + ' ' + to.card + '">' +
-                '<path stroke="' + color + '" d="' + path + '"/>' +
-                (head ? '<path class="head" style="fill:' + color + '" d="M' + (to.x - 6) + ',' + to.y + 'l-8,-4v8Z"/>' : '') +
-                '<path class="lhit" data-link="' + index + '" d="' + path + '"/></g>');
-        }
-        world.prepend(svg);
+        const wires = routeGates(ids, rules, pos, canvas.view, origin,
+            (p, kind, alt) => junction(world, p.x, p.y, kind, alt));
+        drawRoutes(world, canvas.view, wires, router, tones);
     }
     function decorate() {
         if (!world.querySelector('.routed')) {
@@ -303,6 +280,20 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         focusView();
     }
     function home() {
+        if (armed === 'alias') {
+            canvas.setPicked(new Set(),true);
+            aliasDrag?.copy?.remove();
+            aliasDrag = null;
+            for (const body of world.querySelectorAll('.receiving')) body.classList.remove('receiving');
+        }
+        aliasSources = [];
+        editingAlias = null;
+        world.querySelector('.alias-card.current')?.classList.remove('current');
+        if (shaping) {
+            memory.cards = shaping.before;
+            shaping = null;
+            draw();
+        }
         canvas.overlay(null);
         target = source = selected = armed = null;
         page = 'home';
@@ -326,7 +317,12 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         parent.append(badge);
     }
     let returnTo, inspectorScroll = 0, expanded = false;
+    let inspectionBatch = [];
     function inspect(id, restore = false) {
+        if (!restore) {
+            const picked = rules[id].pack ? [] : canvas.picked().map(key);
+            inspectionBatch = picked.includes(id) ? picked : [id];
+        }
         if (!restore) { expanded = false; inspectorScroll = 0; }
         returnTo = null;
         target = id;
@@ -358,7 +354,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         const owned = section('when') + section('until') +
             (fields ? '<div class="sec"><div class="sechead">Tracker fields</div>' + fields + '</div>' : '');
-        const removeCard = button('takeoff', ic('x') + 'Take off canvas', 'sub');
+        const removeCard = button('takeoff', ic('x') + 'Take off canvas' +
+            (inspectionBatch.length > 1 ? ' (' + inspectionBatch.length + ')' : ''), 'sub');
         const affects = outgoing.length ? '<details' + (expanded ? ' open' : '') + '><summary>Affects (' +
             outgoing.length + ')</summary>' + outgoing.join('') + '</details>' : '';
         if (r.opening) {
@@ -379,7 +376,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             (r.moment ? '<div class="sec"><div class="sechead">Phrases</div><div class="phrases">' +
                 r.entry.keys.map(k => '<span>' + esc(k) + '</span>').join('') + '</div></div>' : '') +
             owned + '<div class="row sources">' + button('source/when', '+ Opens when') + button('source/until', '+ Closes when') + '</div>' +
-            membership(id) + affects + (r.pack || r.moment ? button('timer', 'Delay · ' + (r.delay ? delayLabel(r.delay) : 'None'), 'cond params') : button('params', '<span>Parameters</span><small>' + esc(summary || 'Sticky, delay…') + '</small>' +
+            membership(id) + aliasSection(id) + affects + (r.pack || r.moment ? button('timer', 'Delay · ' + (r.delay ? delayLabel(r.delay) : 'None'), 'cond params') : button('params', '<span>Parameters</span><small>' + esc(summary || 'Sticky, delay…') + '</small>' +
             ic('right', 's'), 'cond params')) + removeCard, r.pack ? 'pack' : 'when', false);
         sheet.querySelector('.activation').append(swEl(!r.off, on => {
             rememberInspector();
@@ -524,6 +521,57 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         goes = all[homeRow].length > 1 ? homeRow : -1;
         condition();
     }
+    function editRoute() {
+        const original = refs(rules[target][mode])[slot];
+        const initialGroup = rows(rules[target][mode])[homeRow].length > 1 ? homeRow : -1;
+        if (goes !== initialGroup || live !== !!original.live || JSON.stringify(draft) !== JSON.stringify(original)) {
+            return warn('Save the condition before shaping its link.');
+        }
+        const link = canvas.view.links.find(l => l.to === 'id:' + target && l.slot === slot &&
+            l.kind === (mode === 'when' ? 'open' : 'close'));
+        if (!link) return;
+        shaping = {
+            before: structuredClone(memory.cards), selection: { id:link.id, seg:0, dot:null },
+            source: key(link.from), output: outputKey(refs(rules[target][mode])[slot]), input: inputKey(mode),
+        };
+        show('shape', 'Shape link', '<div class="shape-tools"></div>', mode, false);
+        canvas.refreshShaping();
+        shapeControls();
+    }
+    function shapeControls() {
+        const state = canvas.shapeState();
+        if (!state || !shaping) return;
+        const { source, output, input } = shaping;
+        const port = (title, id, type) => {
+            const side = pos(id).sides?.[type] ?? 'auto';
+            return '<label>' + title + '<select data-side="' + type + '">' +
+                ['auto', ...sides].map(k => '<option value="' + k + '"' + (k === side ? ' selected' : '') + '>' +
+                    (k === 'auto' ? 'Auto · ' + pos(id).ports[type] : upper(k)) + '</option>').join('') + '</select></label>';
+        };
+        const tools = $('.shape-tools');
+        tools.innerHTML = '<div class="row">' + port(output === 'fields' ? 'Tracker diamonds' : 'State dots', source, output) +
+            port(mode === 'when' ? 'Opens socket' : 'Closes socket', target, input) + '</div>' +
+            (state.dot != null ? button('undot','Remove point','sub') :
+                choices('curve', {curve:'Curve',arc:'Arc',straight:'Straight',step:'Step'}, state.type) +
+                (['curve','arc'].includes(state.type) ? '<div class="row">' + button('flip','Flip','sub') +
+                    '<input aria-label="Bend" type="range" min="0" max="1" step=".05" value="'+state.tension+'"></div>' : '')) +
+            '<small>Drag a hollow point to bend the link. Tap a segment to edit it. Sockets are shared by links on the same port.</small>' +
+            '<div class="row actions">'+button('resetroute','Reset')+button('home','Cancel')+button('saveroute','Done','commit')+'</div>';
+        for (const select of tools.querySelectorAll('select')) select.onchange = () => {
+            const type = select.dataset.side;
+            const card = pos(type === input ? target : source);
+            const overrides = card.sides ??= {};
+            if (select.value === 'auto') delete overrides[type];
+            else {
+                for (const k of Object.keys(overrides)) if (overrides[k] === select.value) delete overrides[k];
+                overrides[type] = select.value;
+            }
+            draw();
+            shapeControls();
+        };
+        const bend = tools.querySelector('input');
+        if (bend) bend.oninput = () => canvas.patchShape({ tension:Number(bend.value) }, true);
+    }
     function condition() {
         const adding = slot === undefined;
         const groups = others();
@@ -540,7 +588,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const scroll = page === 'condition' ? sheet.scrollTop : 0;
         show('condition', esc(names[target]) + ' · ' + modes[mode].toLowerCase(),
             detail + join + behavior + '<div class="notice" role="alert"></div><div class="row actions">' +
-            (!adding ? button('remove', ic('trash'), 'danger', 'Remove condition') : '') +
+            (!adding ? button('remove', ic('trash'), 'danger', 'Remove condition') + button('shape', 'Shape link', 'sub') : '') +
             button('apply', ic('check') + (adding ? 'Add condition' : 'Save condition'), 'commit') + '</div>', mode, !!returnTo);
         sheet.scrollTop = scroll;
         ready();
@@ -593,9 +641,33 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const next = ['packname','saveparams','gatemode','remove','apply','time'].includes(cmd) ? structuredClone(rules) : null;
         switch (cmd) {
             case 'home': return home();
+            case 'alias': return editAlias(v,Number(m));
+            case 'addalias': home(); armed = 'alias'; bar(); return chooseAliasSources([v]);
+            case 'savealias': return updateAlias(false);
+            case 'removealias': return updateAlias(true);
+            case 'original': {
+                const {id} = editingAlias;
+                home();
+                canvas.centerOn('id:' + id, false);
+                return inspect(id);
+            }
+            case 'shape': return editRoute();
+            case 'curve': return canvas.patchShape({type:v});
+            case 'flip': return canvas.patchShape({flip:!canvas.shapeState().flip});
+            case 'undot': return canvas.removeShapeDot();
+            case 'resetroute':
+                if (pos(target).sides) delete pos(target).sides[shaping.input];
+                if (pos(shaping.source).sides) delete pos(shaping.source).sides[shaping.output];
+                return canvas.resetShape();
+            case 'saveroute': {
+                const { before } = shaping;
+                shaping = null;
+                returnTo = null;
+                return save(rules, before);
+            }
             case 'find':
                 return place('id:' + v, null, true);
-            case 'takeoff': return takeOff([target]);
+            case 'takeoff': return takeOff(inspectionBatch.includes(target) ? inspectionBatch : [target]);
             case 'syntax': return syntaxSettings();
             case 'source': return pickSource(v);
             case 'link': {
@@ -667,19 +739,43 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             case 'tracker': return editNote(true, v);
         }
     };
-    function create(label) {
+    function placeHere(point) {
+        if (!point || !sheet.hidden || armed) return;
+        layer.sheet('Place an entry here', sh => {
+            const filter = el('input', 'pick-q');
+            filter.placeholder = 'Search entries';
+            filter.setAttribute('aria-label', filter.placeholder);
+            const list = el('div', 'plimit');
+            const free = Object.keys(rules).filter(k => !pos(k) && !rules[k].opening);
+            function fill() {
+                const q = filter.value.trim().toLowerCase();
+                const matches = free.filter(k => names[k].toLowerCase().includes(q));
+                list.replaceChildren(...matches.slice(0, 60).map(k => layer.opt(names[k], () => {
+                    layer.close();
+                    place('id:' + k, point);
+                })));
+                if (!matches.length) list.append(el('p', 'help', q ? 'Nothing matches.' : 'All entries are placed.'));
+            }
+            filter.oninput = fill;
+            sh.append(filter, layer.opt('New entry here', () => layer.askText({
+                title: 'New entry', placeholder: 'Entry name', ok: 'Create', done: label => create(label, point),
+            }), { icon: 'plus' }), list);
+            fill();
+        });
+    }
+    function create(label, point = null) {
         home();
-        const next = structuredClone(rules);
         const id = freshId(taken, 'entry');
         const cards = structuredClone(memory.cards);
-        const spot = nearby(viewCenter(), p => !blockedFrame(cardBox(p)));
-        if (!spot) return layer.toast('Make room for this entry.');
-        memory.cards['id:' + id] = { ...spot, placed: true, ports: { ...ports } };
-        next[id] = { label, entry: { keys: [], text: '' } };
-        save(next, cards);
-        if (!rules[id]) return;
-        canvas.centerOn('id:' + id, false);
-        return inspect(id);
+        const next = { ...rules, [id]: { label, entry: { keys: [], text: '' } } };
+        if (point) {
+            const spot = nearby(point, p => !blockedFrame(cardBox(p)));
+            if (!spot) return layer.toast('Make room for this entry.');
+            memory.cards['id:' + id] = placedCard(spot);
+        }
+        if (!save(next, cards)) return;
+        if (point) inspect(id);
+        else noteTab(book, rules[id].uid);
     }
 
     const B = {};
@@ -779,6 +875,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         listPress = null;
     };
     function chooseCard(id) {
+        if (armed === 'alias') return chooseAliasSources([id]);
         if (armed === 'tracker' && !ordinary(id)) return banner('Choose an entry with a note.');
         if (selected && rules[id].opening) return banner('Greetings are starting points. Choose another destination.');
         if (armed === 'tracker') { home(); target = id; editNote(true); return; }
@@ -805,6 +902,10 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         home();
         armed = piece;
         bar();
+        if (piece === 'alias') {
+            const keys = dragging ? [] : drawerSelection() ?? canvas.picked();
+            return chooseAliasSources(keys.map(resolve));
+        }
         if (eventPiece(piece)) return banner('Tap empty space or a card to connect the ' + piece + '.');
         banner(piece === 'pack' ? 'Tap to place a pack or drag a box around entries.' : piece === 'tracker' ? 'Choose an entry to open in Trackers mode.' : 'Choose a source, then a state or tracker.');
     }
@@ -922,7 +1023,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     let parked = null, savedTransform, savedCentres;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const inFocus = () => vp.classList.contains('focusing');
-    const focusRouter = createLinkEngine({ tension: .22, scales: [1, .6], clearance: 6, stub: 7 });
+    const focusRouter = createLinkEngine({ clearance: 6, stub: 7 });
     // Screen centres of what is drawn now, so the next arrangement can slide from there.
     function centres() {
         const at = new Map();
@@ -1181,7 +1282,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         if (!spot) return warn('No space here. Try a clearer part of the canvas.');
         const id = freshId(taken, item.moment ? 'moment' : 'opening');
         const cards = structuredClone(memory.cards);
-        memory.cards['id:' + id] = { ...spot, placed: true, ports: { ...ports } };
+        memory.cards['id:' + id] = { ...spot, placed: true };
         save({ ...rules, [id]: item }, cards);
         if (!rules[id]) return;
         canvas.centerOn('id:' + id, false);
@@ -1210,7 +1311,150 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         return ids.some(k => k !== id && !joining.includes(k) && (!id || rules[k].parent !== id) &&
             (rules[k].pack ? overlaps(r, bounds(k)) : overlaps(r, cardBox(pos(k)))));
     }
+    // Aliases are pack-local views of a placed original, never graph nodes.
+    let aliasSources = [], aliasDrag, editingAlias;
+    const boxes = pack => aliasBoxes(rules, pack, pos, bounds(pack));
+    const aliasName = (id, a) => STRATEGY_NAME[aliasStrategy(rules[id], a)] + ' · ' + (a.priority ?? 100);
+    function aliasSection(id) {
+        const r = rules[id];
+        const list = r.pack ? packAliases(rules,id) : (r.aliases ?? []).map((alias,index) => ({id,alias,index}));
+        if (!ordinary(id) && !list.length) return '';
+        return '<div class="sec"><div class="sechead">Aliases · ' + list.length + '</div>' +
+            list.map(({id:k,alias,index}) => button('alias/' + k + '/' + index,
+                '<span>↗ ' + esc(names[r.pack ? k : alias.pack]) + '</span><small>' + aliasName(k,alias) + '</small>', 'cond')).join('') +
+            (r.pack ? '' : button('addalias/' + id, '+ Add alias', 'add-member')) + '</div>';
+    }
+    function chooseAliasSources(group) {
+        if (!packs().length) { home(); return layer.toast('Place a pack first.'); }
+        if (group.some(id => !id || !pos(id) || !ordinary(id))) {
+            home();
+            return layer.toast('Choose only original entries already on the canvas.');
+        }
+        aliasSources = group;
+        canvas.setPicked(new Set(group.map(k => 'id:' + k)), true);
+        banner(group.length ? 'Tap a pack for ' + (group.length > 1 ? group.length + ' aliases' : names[group[0]]) + '.' :
+            'Tap an original, then a pack. Or drag the original into a pack.');
+    }
+    function aliasDestination(pack, point) {
+        if (!pack || !rules[pack]?.pack) return banner('Choose a pack for the alias.');
+        const group = aliasSources;
+        const duplicate = group.find(k => rules[k].aliases?.some(a => a.pack === pack));
+        if (duplicate) {
+            if (group.length === 1) return editAlias(duplicate, rules[duplicate].aliases.findIndex(a => a.pack === pack));
+            return banner(names[duplicate] + ' already has an alias in this pack. Choose another pack.');
+        }
+        if (group.length === 1) return editAlias(group[0], -1, pack, point);
+        const next = structuredClone(rules);
+        for (const id of group) (next[id].aliases ??= []).push({ pack, priority:100 });
+        commitAliases(next, pack, point);
+    }
+    function editAlias(id, index, pack, point, center = true) {
+        home();
+        const r = rules[id];
+        const original = index < 0 ? {pack} : r.aliases[index];
+        pack = original.pack;
+        target = id;
+        show('alias', '↗ ' + esc(names[id]), '<small>Alias in ' + esc(names[pack]) + '</small>' + aliasControls +
+            (original.when ? '<small>This imported alias also has a saved condition.</small>' : '') +
+            '<div class="row actions">' + (index < 0 ? '' : button('removealias','Remove alias','danger') +
+                button('original','Original','sub')) + button('savealias',index < 0 ? 'Create alias' : 'Save alias','commit') + '</div>', 'pack', false);
+        editingAlias = {id, index, pack, point, read:aliasForm(sheet,r,original,index)};
+        if (index >= 0) {
+            const b = boxes(pack).find(a => a.id === id && a.index === index);
+            if (b && center) canvas.centerOn(null, false, b);
+            world.querySelector('[data-alias="' + id + '"][data-index="' + index + '"]')?.classList.add('current');
+        }
+    }
+    function updateAlias(remove) {
+        const {id,index,pack,point,read} = editingAlias;
+        const next = structuredClone(rules);
+        const list = next[id].aliases ??= [];
+        if (remove) {
+            list.splice(index,1);
+            if (!list.length) delete next[id].aliases;
+        } else {
+            try { list[index < 0 ? list.length : index] = read(); }
+            catch (e) { return warn(e.message); }
+        }
+        commitAliases(next,pack,point);
+    }
+    function commitAliases(next, pack, point) {
+        const old = structuredClone(memory.cards);
+        if (!arrangeAliases(next,pack,pos,box => blockedFrame(box,pack),point)) {
+            memory.cards = old;
+            const msg = 'Make room around the pack for these aliases.';
+            return page === 'alias' ? warn(msg) : banner(msg);
+        }
+        canvas.setPicked(new Set(),true);
+        returnTo = null;
+        saveMembership(next,old);
+    }
+    function drawAliases(pack) {
+        const list = boxes(pack);
+        for (const a of list) {
+            const card = el('button','alias-card');
+            card.dataset.alias = a.id;
+            card.dataset.index = a.index;
+            card.dataset.of = 'id:' + pack;
+            card.dataset.strategy = aliasStrategy(rules[a.id],a.alias);
+            card.setAttribute('aria-label', names[a.id] + ' alias in ' + names[pack]);
+            card.innerHTML = '<b>↗ ' + esc(names[a.id]) + '</b><small>' + aliasName(a.id,a.alias) + '</small>';
+            Object.assign(card.style,{left:a.x+'px',top:a.y+'px',width:CW+'px',height:CH+'px'});
+            card.onpointerdown = e => e.stopPropagation();
+            card.onclick = e => {
+                e.stopPropagation();
+                if (armed === 'alias' && aliasSources.length) return aliasDestination(pack);
+                if (!armed && !shaping) editAlias(a.id,a.index,pack,null,false);
+            };
+            world.append(card);
+            // Obstacles only. Including these in R would let lassos and link magnets
+            // treat them as independent sources.
+            canvas.view.aliasObstacles.push({ id:'alias:' + pack + '|' + a.slot, x:a.x, y:a.y, w:CW, h:CH });
+        }
+        return list.length;
+    }
+    // Once Alias is armed, lifting a copy never starts a move of the original.
+    vp.addEventListener('pointerdown', e => {
+        if (armed !== 'alias' || !e.isPrimary || e.button) return;
+        const card = e.target.closest('.card');
+        if (!card) return;
+        const id = key(card.dataset.id);
+        if (!ordinary(id) || (aliasSources.length && !aliasSources.includes(id))) return;
+        e.stopImmediatePropagation();
+        vp.setPointerCapture(e.pointerId);
+        aliasDrag = {id, pointer:e.pointerId, x:e.clientX, y:e.clientY};
+    },true);
+    vp.addEventListener('pointermove', e => {
+        const d = aliasDrag;
+        if (d?.pointer !== e.pointerId) return;
+        e.stopImmediatePropagation();
+        if (!d.copy && Math.hypot(e.clientX-d.x,e.clientY-d.y) < 8) return;
+        if (!d.copy) {
+            d.copy = el('div','alias-card ghost-alias');
+            d.copy.textContent = '↗ ' + names[d.id];
+            world.append(d.copy);
+        }
+        const p = canvas.pointAt(e.clientX,e.clientY);
+        d.copy.hidden = !p;
+        if (p) Object.assign(d.copy.style,{left:p.x+'px',top:p.y+'px',width:CW+'px',height:CH+'px'});
+        const hit = cardAt(e.clientX,e.clientY);
+        d.pack = rules[hit]?.pack ? hit : p && packAt(p);
+        for (const k of packs()) bodyOf(k)?.classList.toggle('receiving',d.pack === k);
+    },true);
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) vp.addEventListener(type, e => {
+        const d = aliasDrag;
+        if (d?.pointer !== e.pointerId) return;
+        e.stopImmediatePropagation();
+        aliasDrag = null;
+        d.copy?.remove();
+        for (const k of packs()) bodyOf(k)?.classList.remove('receiving');
+        if (type !== 'pointerup' || armed !== 'alias') return;
+        if (!aliasSources.length) chooseAliasSources([d.id]);
+        if (d.copy && d.pack) aliasDestination(d.pack,canvas.pointAt(e.clientX,e.clientY));
+    },true);
+
     function drawPacks() {
+        canvas.view.aliasObstacles = [];
         for (const id of packs()) {
             const { x, y, w, h } = zone(bounds(id));
             // Fit and loose-end targeting need the full rectangle, even for empty packs.
@@ -1219,7 +1463,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             canvas.view.R.set(frameKey, { key: frameKey, pack: id, x, y, w, h, pass: 'members',
                 members: [id, ...list].map(k => 'id:' + k) });
             const card = cardOf(id);
-            const count = list.length;
+            const count = list.length + drawAliases(id);
             card.classList.add('pack-title');
             card.querySelector('.k').textContent = count + (count === 1 ? ' entry' : ' entries');
             const body = document.createElement('div');
@@ -1248,21 +1492,21 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             '<small>Members wait with the pack and close when it closes. Each keeps its own gates and switch.</small></div>';
     }
     function pickMember() {
-        const list = Object.keys(rules).filter(k => ordinary(k) && !rules[k].aliases && rules[k].parent !== target);
+        const list = Object.keys(rules).filter(k => eligible(k) && rules[k].parent !== target);
         show('members', 'Add to ' + esc(names[target]), list.map(k => button('join/' + k,
             '<span>' + esc(names[k]) + (rules[k].parent ? '<small>Move from ' + esc(names[rules[k].parent]) + '</small>' : '') +
             '</span>' + ic('plus'), 'cond')).join('') || '<small>All entries belong to this pack.</small>', 'pack');
     }
     let pendingPack;
-    const eligible = id => ordinary(id) && !rules[id].aliases;
+    const eligible = id => ordinary(id) || rules[id].moment;
     function packSelection(keys) {
         const batch = keys.map(resolve).filter(id => id && eligible(id));
-        if (!batch.length) return layer.toast('Select ordinary entries without aliases.');
+        if (!batch.length) return layer.toast('Select entries or Moments.');
         newPack(viewCenter(), null, batch);
     }
     function newPack(point, member, batch, area) {
         if (!point) return;
-        if (member && !eligible(member)) return banner('Choose an ordinary entry or empty space.');
+        if (member && !eligible(member)) return banner('Choose an entry, a Moment or empty space.');
         home();
         const picked = (batch ? [] : drawerSelection() ?? canvas.picked()).map(resolve).filter(Boolean);
         const group = batch ?? (member && !picked.includes(member) ? [member] : picked.filter(eligible));
@@ -1308,7 +1552,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         memory.cards['id:' + id] = placedCard({ x: spot.x + titleInset(frame.w), y: spot.y });
         next[id] = { pack: true, label: name, frame: { name, w: frame.w, h: frame.h } };
         for (const [k,p] of positions) {
-            memory.cards['id:' + k] = placedCard(shift(p, spot.x - frame.x, spot.y - frame.y));
+            memory.cards['id:' + k] = placedCard(shift(p, spot.x - frame.x, spot.y - frame.y), k);
             next[k].parent = id;
         }
         canvas.setPicked(new Set(), true);
@@ -1317,7 +1561,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         canvas.centerOn('id:' + id, false);
         inspect(id);
     }
-    const placedCard = p => ({ x: p.x, y: p.y, placed: true, ports: { ...ports } });
+    const placedCard = (p, id) => ({ ...(id && pos(id)), x: p.x, y: p.y, placed: true });
     function viewCenter() {
         const rect = vp.getBoundingClientRect();
         return canvas.pointAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -1325,7 +1569,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     function placeMember(id, parent) {
         const cards = structuredClone(memory.cards);
         const r = bounds(parent || rules[id].parent);
-        memory.cards['id:' + id] = placedCard({ x: r.x + (parent ? 24 : r.w + 24), y: r.y + 84 });
+        memory.cards['id:' + id] = placedCard({ x: r.x + (parent ? 24 : r.w + 24), y: r.y + 84 }, id);
         returnTo = parent || rules[id].parent;
         finishMove(id, cards, parent);
     }
@@ -1350,6 +1594,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     }
     function packPlan(parent, group) {
         const others = members(parent).filter(k => !group.includes(k)).map(k => cardBox(pos(k)));
+        others.push(...boxes(parent));
         return fitPack(bounds(parent), group.map(k => cardBox(pos(k))), others, box => blockedFrame(box, parent, group));
     }
     function freeDrop(id, group) {
@@ -1366,7 +1611,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         if (rules[id].pack) {
             if (blockedFrame(bounds(id), id)) return rejectMove(cards, 'Move the pack clear of other cards.');
         } else if (parent) {
-            if (!group.every(eligible)) return rejectMove(cards, 'Only ordinary entries without aliases can join a pack.');
+            if (!group.every(eligible)) return rejectMove(cards, 'Packs and greetings cannot join a pack.');
             const r = bounds(parent);
             const plan = packPlan(parent, group);
             if (!plan) return rejectMove(cards, 'Make room around the pack before adding these entries.');
@@ -1404,7 +1649,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         movingCard.paint ??= requestAnimationFrame(() => {
             const { id, group } = movingCard;
             movingCard.paint = null;
-            const over = ordinary(id) && packAt(pos(id));
+            const over = eligible(id) && packAt(pos(id));
             for (const k of packs()) bodyOf(k)?.classList.toggle('receiving', over === k);
             preview.replaceChildren();
             if (over && group.every(eligible)) {
@@ -1429,7 +1674,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         for (const body of world.querySelectorAll('.receiving')) body.classList.remove('receiving');
         if (pos(id).x === start.x && pos(id).y === start.y) return;
         if (type === 'pointercancel') { memory.cards = cards; draw(); return; }
-        finishMove(id, cards, ordinary(id) && packAt(pos(id)), group);
+        finishMove(id, cards, eligible(id) && packAt(pos(id)), group);
     });
     vp.addEventListener('pointerdown', e => {
         const grip = e.target.closest('.pack-size');
@@ -1445,8 +1690,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const { id, x, y, frame } = sizing;
         const scale = canvas.camera.scale;
         const list = members(id);
-        const w = Math.max(216, snap(frame.w + (e.clientX - x) / scale), ...list.map(k => pos(k).x - frame.x + CW + 24));
-        const h = Math.max(132, snap(frame.h + (e.clientY - y) / scale), ...list.map(k => pos(k).y - frame.y + CH + 24));
+        const aliases = boxes(id);
+        const w = Math.max(216, ...aliases.map(a => a.x-frame.x+CW+24), snap(frame.w + (e.clientX - x) / scale), ...list.map(k => pos(k).x - frame.x + CW + 24));
+        const h = Math.max(132, ...aliases.map(a => a.y-frame.y+CH+24), snap(frame.h + (e.clientY - y) / scale), ...list.map(k => pos(k).y - frame.y + CH + 24));
         sizing.blocked = blockedFrame({ ...frame, w, h }, id);
         bodyOf(id).classList.toggle('blocked-size', sizing.blocked);
         if (sizing.blocked) return;
@@ -1548,11 +1794,28 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             sh.append(layer.opt('Take off canvas', () => { layer.close(); takeOff(group); }, { icon: 'x' }));
         });
     });
-    function takeOff(group) {
+    function takeOff(group, confirmed = false) {
         const required = connected(rules);
         const removable = group.filter(k => pos(k) && !required.has(k));
         if (!group.length) return layer.toast('No entries to take off.');
-        if (!removable.length) return layer.toast('Remove links or pack membership first.');
+        const protectedIds = group.filter(k => required.has(k));
+        if (!confirmed && protectedIds.length) {
+            return layer.sheet(group.length + ' selected', sh => {
+                sh.append(el('p', 'help', 'These cards need to stay on the canvas. Remove their links or pack membership first.'));
+                for (const k of protectedIds) {
+                    const r = rules[k];
+                    const reason = r.parent ? 'Member of ' + names[r.parent] :
+                        r.pack && members(k).length ? 'Contains members' : 'Connected';
+                    sh.append(el('p', 'help', names[k] + ' · ' + reason));
+                }
+                if (removable.length) sh.append(layer.opt('Take off ' + removable.length + ' unconnected', () => {
+                    layer.close();
+                    takeOff(removable, true);
+                }, { icon: 'x' }));
+                sh.append(layer.opt(removable.length ? 'Cancel' : 'Close', layer.close));
+            });
+        }
+        if (!removable.length) return layer.toast('No unconnected entries to take off.');
         home();
         const old = structuredClone(memory.cards);
         const next = removable.some(k => rules[k].opening) ? { ...rules } : rules;
@@ -1565,9 +1828,16 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             (group.length > removable.length ? ' · Connected cards stayed in place' : ''));
     }
     function shortcut(k) {
+        if (shaping) {
+            if (k === 'Delete') canvas.removeShapeDot();
+            else if (['1','2','3','4'].includes(k)) canvas.patchShape({ type:['curve','arc','straight','step'][Number(k)-1] });
+            else if (k.toLowerCase() === 'x') canvas.patchShape({flip:!canvas.shapeState().flip});
+            else return false;
+            return true;
+        }
         const picked = canvas.picked();
         if (k === 'Delete' && (page === 'inspect' || (page === 'home' && picked.length))) {
-            takeOff(page === 'inspect' ? [target] : picked.map(key));
+            takeOff(page === 'inspect' ? (inspectionBatch.includes(target) ? inspectionBatch : [target]) : picked.map(key));
         } else if (k.toLowerCase() === 'p' && picked.length && page === 'home') packSelection(picked);
         else return false;
         return true;
@@ -1620,7 +1890,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     function placeMany(keys, at) {
         home();
         const group = keys.map(resolve);
-        if (!group.every(k => k && ordinary(k))) { layer.toast('Choose Logic V2 entries.'); return false; }
+        if (!group.every(k => k && (ordinary(k) || rules[k].moment))) { layer.toast('Choose Logic V2 entries.'); return false; }
         const old = structuredClone(memory.cards);
         const moving = at ? group : group.filter(k => !pos(k));
         if (!moving.length) {
@@ -1632,7 +1902,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const keep = moving.every(k => pos(k));
         const layout = moving.map((k,i) => keep ? shift(pos(k), start.x-first.x, start.y-first.y) :
             shift(batchOffset(i, moving.length), start.x, start.y));
-        moving.forEach((k,i) => { memory.cards['id:' + k] = placedCard(layout[i]); });
+        moving.forEach((k,i) => { memory.cards['id:' + k] = placedCard(layout[i], k); });
         const saved = finishMove(moving[0], old, at && packAt(at), moving);
         if (saved && !at && group.length === 1) canvas.centerOn('id:' + moving[0], false);
         return saved;
@@ -1657,8 +1927,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
                 const dx = point.x - pos(id).x, dy = point.y - pos(id).y;
                 for (const child of members(id)) { pos(child).x += dx; pos(child).y += dy; }
             }
-            memory.cards['id:' + id] = placedCard(point);
-            if (!finishMove(id, old, ordinary(id) && at && packAt(at))) return;
+            memory.cards['id:' + id] = placedCard(point, id);
+            if (!finishMove(id, old, eligible(id) && at && packAt(at))) return;
         }
         if (!at) canvas.centerOn('id:' + id, false);
         if (show) inspect(id);
@@ -1667,8 +1937,10 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     return {
         canvas, book, stale, refreshTitles, directory, create, place, placeMany, packSelection, shortcut, resolve,
         has: k => !!pos(resolve(k)),
+        aliasPack: id => names[id],
+        openAlias(k,index) { editAlias(resolve(k),index); },
         remove: keys => takeOff(keys.map(resolve).filter(k => k && pos(k))),
-        clearLoose: () => takeOff(ids.filter(ordinary)),
+        clearLoose: () => takeOff(ids.filter(ordinary), true),
         back() {
             if (page === 'home' && !armed) return false;
             home();

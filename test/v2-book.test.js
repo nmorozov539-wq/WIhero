@@ -106,3 +106,20 @@ test('removing the first greeting leaves the second at its saved spot after reop
     assert.deepEqual(rules.opening2.opening.ref,ref);
     assert.deepEqual(cards,layout.cards);
 });
+
+test('alias settings round trip on the original and its embedded card, with no copied lore', () => {
+    const data = search();
+    data.originalData = convertWorldInfoToCharacterBook('Search',data.entries);
+    const {rules} = readGraph(data,[]);
+    const next = structuredClone(rules);
+    next.anouk.aliases = [{pack:'search',priority:230,keys:['invite'],secondary:['ticket'],probability:70}];
+    const draft = stageGraph(data,rules,next);
+    for (const entries of [draft.entries,draft.originalData.entries]) {
+        assert.deepEqual(entries[4].extensions.wihero.logic.aliases,next.anouk.aliases);
+        assert.equal(entries[4].content,data.entries[4].content);
+    }
+    const saved = readGraph(draft,[]).rules;
+    const removed = structuredClone(saved);
+    delete removed.anouk.aliases;
+    assert.equal(stageGraph(draft,saved,removed).entries[4].extensions.wihero.logic.aliases,undefined);
+});

@@ -113,7 +113,7 @@ A **Moment** is a one-time trigger per branch. It listens for any of its phrases
 
 **Delay** replaces Waits on individual gate rows. Set it on the receiving entry. The default is zero. Once all opening requirements hold, including an Open parent pack if present, the entry stays Waiting for the specified number of generated replies. Extra user messages do not advance the count. If the requirements stop qualifying, the count resets. Rewinding restores the count for that point in the chat.
 
-**Delay postpones the transition to Open.** All Waiting rules apply during the countdown. Other gates see Waiting, fields remain inaccessible to queries and aliases cannot activate the entry. A dependent delay starts only when its own requirements qualify. A remembered requirement stays met if its source changes during the countdown. Losing a required live condition or an Open parent resets the countdown.
+**Delay postpones the transition to Open.** All Waiting rules apply during the countdown. A winning alias can grant effective Open during this time. The underlying countdown continues independently. A dependent delay starts only when its own requirements qualify. A remembered requirement stays met if its source changes during the countdown. Losing a required live condition or an Open parent resets the countdown.
 
 Count completed replies from the triggering Moment, with all requirements staying met.
 
@@ -176,7 +176,7 @@ Another opening row can still qualify. For example, put Alice's Alt 3 and Bob's 
 
 ## Masks and aliases
 
-**A mask changes what the entry says. An alias gives a scene another way to activate it.** Both live on the original entry.
+**A mask changes what the entry says. An alias replaces how a scene activates it.** Both live on the original entry. Further mask design and editing are shelved.
 
 ### Masks
 
@@ -186,11 +186,11 @@ A mask can depend on the presentation being Closed. If the presentation can end 
 
 ### Aliases
 
-Only an unpacked ordinary entry can have aliases. Each alias appears inside one pack on the canvas. Store its pack reference, optional gate and optional activation strategy in the original's `extensions.wihero`. The original stays outside every pack. An alias adds no ST entry, content, mask selection or tracker values of its own.
+A placed original can have an alias inside each pack, even if the original itself belongs to a pack. Its dashed card has no sockets, content, tracker values or lifecycle of its own. The pack provides the timing. A scene can replace the activation strategy, keywords, secondary keyword test and probability. See [authoring and storage](../mechanics/logic-v2.md#pack-aliases).
 
-An alias can request activation only when the original and the pack are both Open and the alias's own requirements are met. Use the original strategy unless the alias specifies another one. The original's usual activation path remains available independently.
+Among Open packs, the highest priority wins. Resolve ties by the order of the original's alias list. Only the winner supplies activation settings, even if its own keywords fail to match. The next eligible alias takes over when the winner retires.
 
-Closing the pack retires only that alias. An alias cannot close the original, edit its gates, bypass its state or select a mask. If several paths qualify, request the original once with its current mask and field values. ST still applies its delivery checks. This replaces the earlier mirror proposal and removes the need to synchronize copies or rank them by priority.
+Waiting means the original path is unavailable. The winning alias temporarily grants Open for outgoing links, field reads, writes and teaching. Keep evaluating the original's gates and delay. Remove the grant when all eligible packs close. Remembered consequences and written values survive. Off, Closed and blocked take precedence, including restrictions inherited from the original's parent. An alias cannot change its original's gates or select a mask.
 
 ### Puppet Game example
 
@@ -202,7 +202,7 @@ An enabled, unrestricted Margaux with keyword activation and an empty keyword li
 | Consultation | Permanent |
 | Private conversation | Keywords specific to the conversation |
 
-If Presentation and Consultation are both Open, Margaux appears at most once. Ending Presentation leaves Consultation's request intact. If Margaux herself is Waiting, neither scene can bring her in.
+Give Presentation priority 200 and Consultation 100. If both are Open, Presentation wins. When Presentation closes, Consultation takes over. A Waiting Margaux can participate in either scene. A Closed Margaux stays unavailable.
 
 ## Sticky
 

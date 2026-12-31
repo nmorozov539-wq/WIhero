@@ -33,6 +33,8 @@ Flag an empty prompt quietly in Trackers mode. The prompt editor can show an exa
 
 ## Book manifest
 
+See the [Book Manifest v1 design](manifest/README.md) for the versioned storage contract and migration rules.
+
 WI Hero silently creates a book's manifest when the author places the first WI Hero logic piece in that book. Until then, the book has no manifest. WI Hero reads the manifest first to recognize the book and load its book-wide settings, such as tracker syntax, before interpreting individual entries. Fields, masks, gates and other entry-specific logic travel with their owning entries in their extension metadata.
 
 The manifest is disabled, has no keywords and stays hidden in WI Hero's normal book and canvas views. In native World Info its first visible text should explain its purpose: “WI Hero book manifest. Keep this entry disabled. Enabling it can add setup data to the model's context.” That warning belongs in a human-readable comment or header so the manifest data can still be parsed as structured data.
