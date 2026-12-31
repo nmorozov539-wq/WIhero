@@ -5,7 +5,7 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
-        version: '0.51.0',
+        version: '0.50.3',
         date: '2026-12-31',
         groups: [{
             title: 'Pack aliases',

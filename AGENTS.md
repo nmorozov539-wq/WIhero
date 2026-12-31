@@ -8,7 +8,7 @@ Read [the docs index](docs/README.md) for mechanics, design discussions and outs
 - Riv’s local SillyTavern checkout is usually `/home/Riv/SillyTavern`. Check the relevant functions in `public/script.js`, `public/scripts/st-context.js` and `public/scripts/world-info.js`. For example, selecting a character can return without switching. Read a fresh context after awaiting it.
 - Run `node --test` from the repository root. Start a bug fix with a focused regression case. For UI work, choose checks from [e2e](e2e/README.md). With Playwright installed, a local example is `CHROMIUM=/usr/bin/google-chrome-stable node e2e/greetings.mjs`.
 - Distinguish the synthetic browser harness from scripts that edit real chats, books or settings. Use a disposable ST profile and mock model for host checks. Report what actually ran, especially for touch emulation versus physical devices.
-- For a release, update `manifest.json` and add a dated entry at the top of `src/changelog.js`. Check `test/changelog.test.js` and `e2e/patch-notes.mjs`. Follow Riv’s release and Git instructions for that task. Version numbers can include patch releases such as 0.49.1.
+- For a release, update `manifest.json` and add a dated entry at the top of `src/changelog.js`. Check `test/changelog.test.js` and `e2e/patch-notes.mjs`. Follow Riv’s release and Git instructions for that task. The minor version tracks branch merges. For updates within a branch, increment only the patch number (for example, 0.50.2 to 0.50.3).
 
 ## Changes that need extra care
 
