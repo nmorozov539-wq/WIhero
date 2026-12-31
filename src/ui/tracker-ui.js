@@ -5,6 +5,7 @@ import { blockRegion, explainNode } from './explain-meta.js';
 import { isObject } from '../engine/util.js';
 import { rawConfig } from '../engine/model.js';
 import { DEFAULT_SYNTAX, DEFAULT_TEACH, SYNTAX_EXAMPLES, compileSyntax, instruction, sample, syntaxProblems, syntaxWarnings } from '../engine/written.js';
+import { DEFAULT_NEW_FIELD } from '../engine/manifest.js';
 import { writeSlot } from './pieces.js';
 
 /** The text slots of a config: main and each mask, with what is stored for them. */
@@ -153,6 +154,7 @@ export function askValue(layer, { title, value, done }) {
 export function openBuilder(layer, o) {
     let syntax = { ...DEFAULT_SYNTAX, ...(o.syntax ?? {}) };
     let teach = { ...DEFAULT_TEACH, ...(o.teach ?? {}) };
+    let newField = o.newField ? { ...DEFAULT_NEW_FIELD, ...o.newField } : null;
     layer.sheet(`Tracker syntax · ${o.book}`, sh => {
         sh.classList.add('trkb');
         blockRegion(sh);
@@ -195,6 +197,25 @@ export function openBuilder(layer, o) {
         sh.append(el('p', 'phelp', 'Off: your preset or card already tells the model what to write; WI Hero only reads. '
             + 'On: WI Hero adds one short instruction to the prompt and takes old tracker lines out of the history.'));
 
+        if (newField) {
+            sh.append(el('div', 'sub', 'New fields'));
+            const byLabel = el('label', '', 'Who can write new fields');
+            const by = el('select');
+            by.setAttribute('aria-label', 'Who can write new fields');
+            for (const [v, label] of [['char', 'Character only'], ['user', 'User only'], ['both', 'Both speakers']]) by.append(new Option(label, v));
+            by.value = newField.by;
+            by.addEventListener('change', () => { newField.by = by.value; });
+            byLabel.append(by);
+            const shapeLabel = el('label', '', 'New field format');
+            const shape = el('select');
+            shape.setAttribute('aria-label', 'New field format');
+            shape.append(new Option('One line', 'line'), new Option('Block (many lines)', 'block'));
+            shape.value = newField.shape;
+            shape.addEventListener('change', () => { newField.shape = shape.value; });
+            shapeLabel.append(shape);
+            sh.append(byLabel, shapeLabel, el('p', 'phelp', 'Copied once when a new field is created. Existing fields keep their own settings.'));
+        }
+
         const live = el('div', 'trklive');
         sh.append(live);
         sh.append(el('div', 'sub', 'Advice'));
@@ -204,7 +225,7 @@ export function openBuilder(layer, o) {
             'Values that move together, like coins: one tracker the model rewrites whole ([Purse: 12g 5s 30c]), with the format in its description, not three to keep in step.']) tips.append(el('li', '', tip));
         sh.append(tips);
         const row = el('div', 'row trkrow');
-        const save = btn('pri', 'Save', () => { layer.close(); o.save(syntax, teach); });
+        const save = btn('pri', 'Save', () => { layer.close(); o.save(syntax, teach, newField ? { ...newField } : undefined); });
         const cancel = btn('', 'Cancel', layer.close);
         explainNode(cancel, 'nav.close', { text: 'Closes this without saving anything.' });
         explainNode(save, 'blocked.confirm', { title: 'Save', text: 'Saves this tracker syntax on the book.' });
@@ -225,14 +246,18 @@ export function openBuilder(layer, o) {
             for (const w of syntaxWarnings(syntax, o.slots, texts)) live.append(el('div', 'trkwarn', w));
             live.append(el('div', 'sub', texts.length ? `Test on the last ${texts.length} ${texts.length === 1 ? 'reply' : 'replies'}` : 'Test (open a chat to test on its replies)'));
             const r = compileSyntax(syntax, o.slots);
-            const found = new Map();
-            for (const t of texts) for (const [k, v] of r.read(t)) found.set(k, v);
-            for (const s of o.slots) {
-                const line = el('div', 'trkval');
-                line.append(el('b', '', s.label));
-                const v = found.get(s.key);
-                line.append(el('span', v === undefined ? 'none' : 'v', v === undefined ? (texts.length ? 'not found' : sample(syntax, s, '…').replace(/\n/g, ' ')) : v === '' ? '(cleared)' : v));
-                live.append(line);
+            if (r) {
+                const found = new Map();
+                for (const t of texts) for (const [k, v] of r.read(t)) found.set(k, v);
+                for (const s of o.slots) {
+                    const line = el('div', 'trkval');
+                    line.append(el('b', '', s.label));
+                    const v = found.get(s.key);
+                    line.append(el('span', v === undefined ? 'none' : 'v', v === undefined ? (texts.length ? 'not found' : sample(syntax, s, '…').replace(/\n/g, ' ')) : v === '' ? '(cleared)' : v));
+                    live.append(line);
+                }
+            } else if (!o.slots.length) {
+                live.append(el('p', 'phelp', 'No tracker fields yet. These settings apply when the first one is created.'));
             }
             if (teach.on) {
                 live.append(el('div', 'sub', 'Sent to the model'));

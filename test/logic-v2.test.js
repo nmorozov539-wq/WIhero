@@ -274,7 +274,7 @@ test('a closing Moment inside Presentation only listens while the pack is open',
         entry('show',{pack:true,when:[{char:'PG.png',greeting:0}],until:[{moment:'done'}]},true),
         entry('done',{moment:true,parent:'show',by:'user'},true),
     ]);
-    assert.deepEqual(model.issues,[]);
+    assert.deepEqual(model.issues.filter(i => !i.warning),[]);
     for (const greeting of [null,'@PG.png:0']) {
         const state = stateForScan([user('done')], model, {greeting});
         assert.equal(state.logic['B/show'].status,greeting ? 'closed' : 'waiting');
@@ -293,7 +293,7 @@ test('winning pack lends Open to a waiting member, links and trackers without ch
     ];
     for (const list of [entries,[...entries].reverse()]) {
         const {model,state,read} = run(list);
-        assert.deepEqual(model.issues,[]);
+        assert.deepEqual(model.issues.filter(i => !i.warning),[]);
         assert.equal(read('actor').status,'open');
         assert.equal(read('audience').status,'open');
         assert.deepEqual(state.logic['B/actor'].teach,['B/actor|f:mood']);

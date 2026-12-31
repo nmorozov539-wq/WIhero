@@ -16,6 +16,8 @@ Tap a branch and choose **Shape link** to move its sockets, drag a hollow point 
 
 Place the original and the pack on the canvas. Choose **Alias**, tap the original and tap the pack, or drag the original into the pack with Alias selected. The original stays in place. Select several placed originals first to create inherited aliases together. Tap a dashed ↗ card or the pack row under its original in the drawer to edit or remove it. The original and the pack both list their aliases.
 
+Drag a dashed alias card to rearrange it inside its pack. On touchscreens, hold briefly before dragging. Leave room for the card or enlarge the pack first. Moving an alias changes only its local position and supports Undo. Pack titles use the top and side edges for links so external routes can go around the pack body.
+
 For example, Margaux can be Permanent during Presentation and listen for specific keywords during Consultation. The highest priority among Open packs wins. Ties use the first alias in the original's list. A failed keyword or probability check never falls back to another alias or the original. Outside those packs the original strategy resumes.
 
 The winner temporarily makes a Waiting entry Open, including outgoing state checks, tracker reads, writes and teaching. This works even if the original's own parent is Waiting. Off, Closed and blocked still win, including a closed parent. When access ends, a live condition follows the new state. A latched condition stays met and tracker values survive.
@@ -56,7 +58,21 @@ Each object has a book-local ID and a `logic` object under `extensions.wihero`. 
 | `masks` | Ordered array of objects with unique `name`, `content`, optional `when` and `live`. The last qualifying mask wins. |
 | `aliases` | Ordered [pack overrides](#pack-aliases) on an ordinary entry. Each names a pack. |
 | `text`, `fields` | Put the template in `text` and ordinary fallback prose in native content. A template or mask can include `{{field:gold}}` anywhere. |
-| `manifest` | A separate disabled, keywordless entry. The first V2 write through `writeConfig` creates one. Optional `syntax` and `teach` use the existing tracker formats. Teaching defaults to on at depth 1. An explicit off setting takes precedence. |
+| `manifest` | The book's hidden v1 metadata entry (`logic.manifest`), found by that own property, never by ID or order. It stays disabled, keywordless and out of lore, lists, canvas, counts and references. Omitted settings use v1 defaults: tracker syntax `[{label}: {value}]` / `<{label}>` / `</{label}>`, teaching on at depth 1, and new fields `{by:'char',shape:'line'}`. |
+
+### Book manifest
+
+The [v1 schema](../design/manifest/v1.schema.json) describes the hidden metadata record. WI Hero creates it on the first V2 edit or book settings save. Opening a book leaves it alone. Editing a book with an unnumbered record upgrades that record in the same save and preserves the existing tracker settings.
+
+Open the Hero canvas menu to manage the book.
+
+- **Tracker syntax and instructions** sets book-wide syntax and teaching. The speaker and format defaults apply only to new fields. Existing fields without a speaker still accept both.
+- **Save shared layout** copies card positions, pack sizes, pinned sockets, edited routes and greeting references into the book. WI Hero lists placed native entries that need stable IDs and asks before assigning them. Unplaced entries stay untouched.
+- **Use shared layout** replaces your local arrangement in one undoable step. A new device uses the shared layout automatically if it has no local arrangement. Even an intentionally empty local canvas takes precedence.
+- **Remove shared layout** clears the snapshot in the book. Local dragging, zoom, exact alias positions and personal preferences stay on your device.
+
+Problems lists affected entries when a record is malformed, duplicated or unsupported. WI Hero suspends V2 logic, teaching and writes for that book. Native lore and other books keep working. If only the layout is damaged, story rules continue working. Replace or remove the damaged layout before changing book settings.
+
 
 ### Gate items
 

@@ -1,3 +1,4 @@
+import { packLayout, packCrossings } from './pack-layout.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -162,6 +163,22 @@ try {
     await page.waitForTimeout(300); // allow the inspector's focus animation to settle
     const created = await ui.locator('.card:has-text("Long press")').boundingBox();
     assert.ok(Math.abs(created.x+created.width/2-160)<10 && Math.abs(created.y+created.height/2-280)<10);
+    const movable = await packLayout(page);
+    assert.equal(await packCrossings(page),0);
+    const start = await movable.boundingBox();
+    const x = start.x + start.width/2, y = start.y + start.height/2;
+    await touch('touchStart',x,y);
+    await page.waitForTimeout(420);
+    await touch('touchMove',x,y+start.height*1.6);
+    await touch('touchEnd');
+    assert.ok((await movable.boundingBox()).y > start.y + start.height);
+    await movable.tap();
+    await ui.locator('#sheet[data-view=alias]').waitFor();
+    const priority = await ui.locator('#alias-priority').boundingBox();
+    const probability = await ui.locator('#alias-probability').boundingBox();
+    assert.ok(Math.abs(priority.y-probability.y)<2);
+    await page.screenshot({path:'/tmp/wi-alias-sheet.png'});
+    await act('home');
     await page.setViewportSize({width:844,height:390});
     await page.waitForTimeout(150);
     assert.deepEqual(errors,[]);

@@ -2,6 +2,7 @@
 // their index in WI Hero's settings. One "As imported" copy is taken the first time WI Hero opens or changes a book.
 import { slugify } from '../engine/util.js';
 import { bookSettings } from './data.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 
 export const IMPORTED = 'As imported';
 
@@ -62,7 +63,7 @@ export function createSnapshots({ ctx, settings, saveSettings, library, now = ()
         const r = await fetch('/api/files/upload', { method: 'POST', headers: headers(), body: JSON.stringify({ name: file, data: toBase64(JSON.stringify(data)) }) });
         if (!r.ok) throw new Error(`The snapshot couldn't be saved (${r.status})`);
         const { path } = await r.json();
-        const snap = { id, name, at, entries: Object.keys(data.entries ?? {}).length, path, ...extra };
+        const snap = { id, name, at, entries: Object.values(data.entries ?? {}).filter(e => !hasManifestProperty(e)).length, path, ...extra };
         (b.snapshots ??= []).push(snap);
         saveSettings();
         return snap;

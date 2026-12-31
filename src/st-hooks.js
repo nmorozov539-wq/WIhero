@@ -4,6 +4,7 @@ import { displayValue, fieldValue, listeners } from './engine/fields.js';
 // entry lists and activated Map. SillyTavern is reached only through `ctx()` and the `st` functions passed in,
 // so this can be tested with a stand-in.
 import { buildModel, FIELD, rawConfig, stKey } from './engine/model.js';
+import { hasManifestProperty } from './engine/manifest.js';
 import { advance, baseState, rereadReply, slotOpen, slotValues, entryStatus, holdingKeys, keepAtLoad, keywordOnSide, settleScan, stateForScan } from './engine/turn.js';
 import { pickMask, reopen, setSlot } from './engine/manual.js';
 import { readState } from './engine/state.js';
@@ -96,7 +97,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
     const greetingFp = greetingFpOf(() => ctx().characters, st.getStringHash);
 
     /** The fields of an ST entry that buildModel reads (src/engine/model.js, step 1), plus its story logic. */
-    const modelInput = e => [e.world, e.uid, e.comment, e.key, e.content, e.constant, e.disable, e.useProbability, e.probability, e.cooldown, rawConfig(e)];
+    const modelInput = e => [e.world, e.uid, e.comment, e.key, e.keysecondary, e.content, e.constant, e.disable, e.vectorized, e.useProbability, e.probability, e.cooldown, rawConfig(e)];
 
     function rebuild(entries) {
         // A loaded book under a name a rename left behind is a new book: its state is its own (review finding 2).
@@ -232,6 +233,11 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         scanCopies.clear();
         hashes = new Map();
         rebuild(loaded);
+        // A book manifest is metadata, never native lore, even while switched off or enabled by hand.
+        for (const list of Object.values(lore ?? {})) {
+            if (!Array.isArray(list)) continue;
+            for (let i = list.length - 1; i >= 0; i--) if (hasManifestProperty(list[i])) list.splice(i, 1);
+        }
         if (!active()) return onChange();
         const chat = scanChat(ctx().chat ?? [], pending?.type);
         const working = stateForScan(chat, model, stateOptions(chat));
@@ -266,6 +272,8 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         const held = pending?.sticky ?? new Set();
         const forced = pending?.forced ?? new Set();
         const globals = st.globals();
+        // A manifest is never lore, even if a host forced it into the scan.
+        for (const [k, entry] of map) if (hasManifestProperty(entry)) map.delete(k);
         // 2. Who triggers: a filter on ST's own match. Sticky, glue and Permanent entries are exempt.
         const byDropped = new Set();
         for (const [k, entry] of map) {
@@ -310,7 +318,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
     // 6.5
     function onWorldInfoActivated(entries) {
         if (!pending || pending.uncounted) return;
-        const list = Array.isArray(entries) ? entries : [];
+        const list = (Array.isArray(entries) ? entries : []).filter(e => !hasManifestProperty(e));
         pending.fired = list.map(stKey);
         // What reached the model, for the chat bubble. Recorded whether or not the engine runs.
         pending.sent = list.map(e => {

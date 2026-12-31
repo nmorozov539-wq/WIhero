@@ -3,6 +3,7 @@
 // writes through writeConfig, so the stored shape is always BUILD_SPEC 2.
 import { bookIds, newId, writeConfig } from '../book.js';
 import { normalize, rawConfig } from '../engine/model.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { canonical, isObject } from '../engine/util.js';
 
 /** The pieces in matrix order (LAYOUT "Inspector"), with their help lines. */
@@ -234,7 +235,7 @@ export function packsOf(data) {
     return [...set].sort();
 }
 
-const configOf = e => { const raw = rawConfig(e); return raw ? normalize(raw).config : null; };
+const configOf = e => { if (hasManifestProperty(e)) return null; const raw = rawConfig(e); return raw ? normalize(raw).config : null; };
 
 /**
  * Renames a pack (#21) everywhere a book names it: members' `packs` (nested packs move with it, `town/inn` →

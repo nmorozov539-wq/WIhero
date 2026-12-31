@@ -7,6 +7,7 @@
 // from `data.search`, and the ranking (current book first, then other books, then book names, then folders) is the
 // same. Folder rows dedupe by the folder's owner and name, as `data.search` does.
 import { titleOf } from './data.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { perf } from './perf.js';
 
 /** Result caps after the scan, as the overlays had them before the index (phone `.res`, desktop `.dsres`). */
@@ -29,7 +30,7 @@ export function buildBookCorpus(name, folder, entries, folderOf) {
         folder: folder ?? '',
         lowerName: lower(name),
         lowerFolder: lower(folder ?? ''),
-        entries: entries.map(entry => {
+        entries: entries.filter(entry => !hasManifestProperty(entry)).map(entry => {
             const title = titleOf(entry);
             const entryFolder = folderOf(entry) ?? '';
             return {

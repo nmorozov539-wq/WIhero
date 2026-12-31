@@ -74,7 +74,7 @@ test('the first V2 write creates one inert portable manifest even in an imported
         assert.equal(manifest.constant, false);
         assert.deepEqual(manifest.key, []);
         assert.equal(manifest.content, '');
-        assert.deepEqual(manifest.extensions.wihero.logic.manifest, {});
+        assert.deepEqual(manifest.extensions.wihero.logic.manifest, { version: 1 });
         assert.equal(book.entries[0].extensions.wihero.logic.delay, 1);
     }
 });

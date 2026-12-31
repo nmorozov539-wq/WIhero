@@ -4,7 +4,7 @@ Design for Logic V2. [JSON Schema, draft 2020-12](v1.schema.json) · [Presentati
 
 The manifest answers three questions for a book. How are tracker writes understood? What settings should new fields start with? Which canvas arrangement did the author share? Story rules stay on their owners. A book remains playable if every piece of layout data is lost.
 
-**Status.** The current build creates an unnumbered hidden entry and reads `syntax` and `teach`. This document specifies the next storage contract. Version dispatch, author defaults and shared layout are pending implementation. The example uses illustrative IDs and coordinates inspired by Puppet Game for the variant where the Moment belongs to Presentation.
+WI Hero 0.50.4 supports v1. Open the Hero canvas menu and choose **Save shared layout** before exporting a book. On another device, choose **Use shared layout** to replace an existing local arrangement. The example uses illustrative IDs and coordinates inspired by Puppet Game for the variant where the Moment belongs to Presentation.
 
 ## Record and identity
 

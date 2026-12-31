@@ -2,6 +2,7 @@
 // World Info too, so Normal mode shows it as well as Hero mode.
 import { compareText, entriesOf, titleOf } from './data.js';
 import { rawConfig } from '../engine/model.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { perf } from './perf.js';
 
 const norm = k => String(k).trim().toLowerCase().replace(/\s+/g, ' ');
@@ -55,7 +56,7 @@ const spans = key => [...key.matchAll(/[\p{L}\p{N}]+/gu)];
 
 /** Entries whose key words can fire them: on, keyword strategy, not a Moment (ST never activates a Moment). */
 function keyed(e) {
-    if (e.disable || e.constant) return false;
+    if (hasManifestProperty(e) || e.disable || e.constant) return false;
     if (rawConfig(e)?.moment === true) return false;
     return Array.isArray(e.key) && e.key.some(k => typeof k === 'string' && k.trim());
 }

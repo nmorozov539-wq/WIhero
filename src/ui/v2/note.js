@@ -4,6 +4,7 @@ import { textFields } from './text-fields.js';
 import { ic } from '../icons.js';
 import { tokenGuess } from '../data.js';
 import { sample, DEFAULT_SYNTAX } from '../../engine/written.js';
+import { DEFAULT_NEW_FIELD, newFieldSettings } from '../../engine/manifest.js';
 import { displayValue } from '../../engine/fields.js';
 import { layout, span, token } from './fields.js';
 
@@ -16,7 +17,7 @@ const presets = {
 const typeOf = f => f.list ? 'List' : f.numeric ? 'Number' : f.append ? 'Append' : 'Text';
 const normal = label => label.trim().toLowerCase();
 
-export function openNote(root, original, { book, name, writer, trackers = false, focus, reserved = [], links = () => [], done, cancel }) {
+export function openNote(root, original, { book, name, writer, newField = DEFAULT_NEW_FIELD, trackers = false, focus, reserved = [], links = () => [], done, cancel }) {
     const note = structuredClone(original);
     note.fields ??= [];
     note.text ??= note.entry.text;
@@ -338,7 +339,8 @@ export function openNote(root, original, { book, name, writer, trackers = false,
         let label = 'Field', n = 2;
         while (taken(label)) label = 'Field ' + n++;
         const id = 'f-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
-        note.fields.push({ id, label, start: value, by: 'char' });
+        const field = { id, label, start: value, ...newFieldSettings(newField ?? DEFAULT_NEW_FIELD) };
+        note.fields.push(field);
         note.text = note.text.slice(0, range[0]) + token(id) + note.text.slice(range[1]);
         selected = id;
         refresh();

@@ -2,14 +2,14 @@
 // (kept between draws when nothing it shows changed) with the panel, piece bar and inspector around it. It owns the
 // mounted canvas; the rest of the app reads it through canvas(). Moved out of app.js; it reaches the app only
 // through the context given to it.
-import { rawConfig } from '../engine/model.js';
-import { readWritten } from '../engine/written.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { bookSettings, cardKey, entriesOf } from './data.js';
 import { btn, el, html, keyed } from './dom.js';
 import { canvasBook } from './canvas-graph.js';
 import { mountGraph } from './v2/editor.js';
 import { readGraph, stageGraph } from './v2/book.js';
 import { openNote } from './v2/note.js';
+import { readBookManifest } from '../book.js';
 import { canvasMemory } from './canvas.js';
 import { closedText } from './logic-text.js';
 import { entryStatus, slotValues, writtenText } from '../engine/turn.js';
@@ -45,7 +45,7 @@ export function createHeroShell(A) {
     /** The canvas's view of a book, worked out once per draw. */
     function canvasData(book, data) {
         const problems = blockingUids(book, modelOf(book, data));
-        const live = entriesOf(data).filter(e => !hiddenIn(book).has(e.uid));
+        const live = entriesOf(data).filter(e => !hasManifestProperty(e) && !hiddenIn(book).has(e.uid));
         const m = canvasBook({ entries: Object.fromEntries(live.map(e => [e.uid, e])) }, { folderOf: e => entryFolder(book, e), problems, greetings: chatGreetings(data, book) });
         return { m, memory: canvasMemory(bookSettings(settings, book)), problems };
     }
@@ -350,9 +350,11 @@ export function createHeroShell(A) {
             drafts.delete(t);
             closeHeroTab(H.tabs.indexOf(t));
         }
-        const manifest = entriesOf(library.peek(book)).map(e => rawConfig(e)?.logic?.manifest).find(Boolean);
+        const info = readBookManifest(library.peek(book), { layout: false });
+        const effective = info.status === 'invalid' ? null : info.effective;
         openNote(holder, original, {
-            writer: readWritten(manifest ?? {}).slot,
+            writer: effective ? { syntax: effective.syntax, teach: effective.teach } : null,
+            newField: effective?.newField,
             book, name: original.label, ...t.options,
             reserved: ids.filter(k => k !== id).flatMap(k => rules[k].fields?.map(f => f.label) ?? []),
             links: field => ids.filter(k => {

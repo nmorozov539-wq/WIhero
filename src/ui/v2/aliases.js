@@ -73,6 +73,7 @@ export function aliasForm(sheet, rule, original, index) {
     input('probability', original.probability ?? '');
     find('probability').placeholder = 'Inherit · ' + (rule.entry.useProbability === false ? 'Off' : (rule.entry.probability ?? 100) + '%');
     const sync = () => {
+        mode.parentElement.dataset.strategy = mode.value === 'inherit' ? strategyOf(rule.entry) : mode.value;
         find('keywords').hidden = !['keys','vec'].includes(mode.value);
         find('tie').hidden = !rule.aliases?.some((a,i) => i !== index && (a.priority ?? 100) === Number(find('priority').value));
     };
@@ -98,16 +99,16 @@ export function aliasForm(sheet, rule, original, index) {
 }
 
 export const aliasControls = `
-<div class="row">
-    <label class="grow">Strategy<select id="alias-mode"></select></label>
-    <label>Priority<input type="number" step="1" id="alias-priority" required></label>
-</div>
-<small>Highest priority wins while packs overlap.</small>
-<p id="alias-tie">Same priority as another alias. The first in the original’s list wins a tie.</p>
+<label class="alias-mode">Activation strategy<select id="alias-mode"></select></label>
 <div id="alias-keywords">
     <label>Keywords · one per line<textarea id="alias-keys" rows="2"></textarea></label>
     <label>Secondary keywords<select id="alias-logic"></select></label>
     <textarea aria-label="Secondary keywords" id="alias-secondary" rows="2"></textarea>
 </div>
-<label>Probability (%)<input type="number" min="0" max="100" step="1" id="alias-probability"></label>
+<div class="alias-numbers">
+    <label>Priority<input type="number" step="1" id="alias-priority" required></label>
+    <label>Probability (%)<input type="number" min="0" max="100" step="1" id="alias-probability"></label>
+</div>
+<small>Highest priority wins when packs overlap.</small>
+<p id="alias-tie">Same priority as another alias. The first in the original’s list wins a tie.</p>
 <div class="notice" role="alert"></div>`;

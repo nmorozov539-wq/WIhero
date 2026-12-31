@@ -1,6 +1,6 @@
 // Logic V2 uses an explicit namespace. Legacy firing gates are never interpreted as state tests.
 import { canonical, getStringHash, isObject, phraseMatcher } from './util.js';
-import { DEFAULT_SYNTAX, compileSyntax, normLabel, readWritten } from './written.js';
+import { compileSyntax, normLabel, syntaxProblems } from './written.js';
 
 const validId = s => typeof s === 'string' && /^[a-zA-Z0-9][\w.:-]*$/.test(s);
 const list = (v, name) => {
@@ -13,11 +13,9 @@ const allowed = (obj, names) => {
     for (const key of Object.keys(obj)) check(names.includes(key), 'unknown logic setting ' + key);
 };
 
-export function compileLogic(nodes, options, report, greetingInfo) {
+export function compileLogic(nodes, options, report, greetingInfo, manifestBooks = new Map()) {
     const logic = [...nodes.values()].filter(n => n.logic !== undefined);
-    const manifests = new Map();
     const writers = new Map();
-    const duplicateManifests = new Set();
     const prepare = (node, fn) => {
         if (node.blocked) return;
         try { fn(); } catch (e) { report(node, e.message); }
@@ -35,11 +33,6 @@ export function compileLogic(nodes, options, report, greetingInfo) {
         node.aliases = [];
         if (c.manifest !== undefined) {
             check(isObject(c.manifest) && Object.keys(c).length === 1, 'invalid manifest');
-            if (manifests.has(node.book)) {
-                duplicateManifests.add(node.book);
-                throw Error('duplicate book manifest');
-            }
-            manifests.set(node.book, c.manifest);
             node.off = true;
             return;
         }
@@ -72,7 +65,6 @@ export function compileLogic(nodes, options, report, greetingInfo) {
     for (const node of logic) prepare(node, () => {
         const c = node.logic;
         if (c.manifest) return;
-        check(!c.fields || !duplicateManifests.has(node.book), 'cannot choose between duplicate manifests');
         const source = id => {
             const n = nodes.get(node.book + '/' + id);
             check(validId(id) && isObject(n?.logic) && !n.logic.manifest, 'missing Logic V2 source ' + id);
@@ -163,21 +155,31 @@ export function compileLogic(nodes, options, report, greetingInfo) {
         }
         for (const field of node.fields.values()) {
             if (!writers.has(node.book)) {
-                const { slot } = readWritten(manifests.get(node.book) ?? {});
-                writers.set(node.book, { book: node.book, slots: [], syntax: slot.syntax ?? DEFAULT_SYNTAX, teach: slot.teach ?? { on: true, depth: 1 } });
+                const effective = manifestBooks.get(node.book)?.effective;
+                writers.set(node.book, {
+                    book: node.book, slots: [],
+                    syntax: effective?.syntax ?? { line: '[{label}: {value}]', open: '<{label}>', close: '</{label}>' },
+                    teach: effective?.teach ?? { on: true, depth: 1 },
+                });
             }
             writers.get(node.book).slots.push(field);
         }
     });
     for (const t of writers.values()) {
         const labels = new Map();
+        const duplicates = new Set();
         for (const f of t.slots) {
             const label = normLabel(f.label);
-            if (labels.has(label)) report(nodes.get(f.entryKey), 'ambiguous field label ' + f.label, { warning: true });
-            else labels.set(label, f);
+            if (labels.has(label)) {
+                duplicates.add(label);
+                report(nodes.get(f.entryKey), 'ambiguous field label ' + f.label, { warning: true });
+            } else labels.set(label, f);
         }
-        t.reader = compileSyntax(t.syntax, [...labels.values()]);
-        if (!t.reader) report(nodes.get(t.slots[0].entryKey), 'invalid field syntax', { warning: true });
+        const usable = [...labels.entries()].filter(([label]) => !duplicates.has(label)).map(([, f]) => f);
+        const problems = syntaxProblems(t.syntax, t.slots);
+        t.reader = !problems.length && usable.length ? compileSyntax(t.syntax, usable) : null;
+        if (problems.length) report(nodes.get(t.slots[0].entryKey), `invalid field syntax: ${problems.join('; ')}`, { warning: true });
+        else if (!t.reader && duplicates.size) report(nodes.get(t.slots[0].entryKey), 'ambiguous field labels; affected trackers are paused', { warning: true });
     }
 
     // An opening loop needs an independent row to get started. A member can legitimately close its parent.

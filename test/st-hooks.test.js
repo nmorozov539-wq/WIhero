@@ -757,3 +757,27 @@ test('a higher priority alias replaces both the original and the lower alias in 
     assert.deepEqual(actor.key,['actor']);
     assert.equal(actor.probability,undefined);
 });
+
+test('manifest diagnostics and same-length syntax edits refresh the cached model', async () => {
+    const syntax = {line:'[{label}: {value}]',open:'<{label}>',close:'</{label}>'};
+    const record = e(0, '', {id:'settings',logic:{manifest:{version:1,syntax}}}, {
+        disable:true, comment:'WI Hero book manifest. Keep this entry disabled.',
+        content:'', key:[], keysecondary:[], vectorized:false, constant:false,
+    });
+    const field = e(1, 'status', {id:'scene',logic:{fields:[{id:'status',label:'Status',start:'Ready'}]}});
+    const st = new FakeST([record,field]);
+    const refresh = async () => {
+        await st.hooks.loadModel();
+        return st.hooks.model;
+    };
+    const clean = await refresh();
+    record.keysecondary = ['secret'];
+    const keyed = await refresh();
+    assert.ok(keyed.issues.length > clean.issues.length);
+    record.keysecondary = [];
+    assert.equal((await refresh()).issues.length, clean.issues.length);
+    record.vectorized = true;
+    assert.ok((await refresh()).issues.length > clean.issues.length);
+    syntax.line = '[{label}= {value}]';
+    assert.equal((await refresh()).writers.get('Book').syntax.line, syntax.line);
+});

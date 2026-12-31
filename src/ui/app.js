@@ -5,6 +5,8 @@
 import { createHistory, withHistory } from './history.js';
 import { createLoader } from './loader.js';
 import { buildModel, rawConfig } from '../engine/model.js';
+import { hasManifestProperty } from '../engine/manifest.js';
+import { assertBookWritable } from '../book.js';
 import { perf } from './perf.js';
 import { btn, html, createLayer, el, issueText, keyed } from './dom.js';
 import { ic } from './icons.js';
@@ -283,10 +285,10 @@ export function createApp(deps) {
     const entriesShown = (book, data) => entriesOf(data).filter(e => {
         const config = rawConfig(e);
         const logic = config?.logic;
-        return !hiddenIn(book).has(e.uid) && config?.moment !== true && !logic?.manifest && !logic?.pack && !logic?.moment;
+        return !hasManifestProperty(e) && !hiddenIn(book).has(e.uid) && config?.moment !== true && !logic?.pack && !logic?.moment;
     });
     const olderBook = data => Object.values(data?.entries ?? {}).some(e => rawConfig(e) && !rawConfig(e).logic);
-    const momentsOf = (book, data) => entriesOf(data).filter(e => !hiddenIn(book).has(e.uid) && (rawConfig(e)?.logic?.moment || rawConfig(e)?.logic?.pack));
+    const momentsOf = (book, data) => entriesOf(data).filter(e => !hasManifestProperty(e) && !hiddenIn(book).has(e.uid) && (rawConfig(e)?.logic?.moment || rawConfig(e)?.logic?.pack));
     const linkable = (book, data) => [...entriesShown(book, data), ...momentsOf(book, data)];
     /**
      * The small per-book summary the library keeps so Home never has to load a book just to show its count (M2).
@@ -295,7 +297,8 @@ export function createApp(deps) {
      */
     function summarizeBook(name, data) {
         const shown = entriesShown(name, data);
-        return { entries: shown.length, total: entriesOf(data).length, tokens: bookTokens(shown) };
+        const total = entriesOf(data).filter(e => !hasManifestProperty(e)).length;
+        return { entries: shown.length, total, tokens: bookTokens(shown) };
     }
     /**
      * Books the library may not evict (M2): the open book in every tab, Hero's book, and any book whose undo/redo
@@ -940,6 +943,7 @@ export function createApp(deps) {
     function deleteEntries(book, uids) {
         const data = library.peek(book);
         if (!data || !uids.length) return;
+        try { assertBookWritable(data); } catch (e) { layer.toast(e.message); return; }
         const set = new Set(hiddenIn(book));
         for (const u of uids) set.add(u);
         S.hiddenEntries.set(book, set);
@@ -1124,8 +1128,20 @@ export function createApp(deps) {
         }, { icon: 'code', explain: { key: 'blocked.file', title: 'Export book', text: 'Downloads this book as a file.' } }));
     }
 
+    /** Shared layout and tracker settings rows for the current Hero canvas, once per menu. */
+    function layoutMenuRows(sh, book) {
+        const g = graph()?.book === book ? graph() : null;
+        if (!g) return;
+        const state = g.layoutState?.();
+        sh.append(layer.opt('Save shared layout', () => { layer.close(); g.saveSharedLayout(); }, { icon: 'canvas', explain: { key: 'blocked.command', title: 'Save shared layout', text: 'Copies the current arrangement into the book.' } }));
+        if (state === 'valid') sh.append(layer.opt('Use shared layout', () => { layer.close(); g.useSharedLayout(); }, { icon: 'back', explain: { key: 'blocked.command', title: 'Use shared layout', text: 'Replaces the local arrangement with the book\'s shared layout.' } }));
+        if (state && state !== 'absent') sh.append(layer.opt('Remove shared layout', () => { layer.close(); g.removeSharedLayout(); }, { icon: 'x', explain: { key: 'blocked.command', title: 'Remove shared layout', text: 'Removes the shared layout from the book.' } }));
+        sh.append(layer.opt('Tracker syntax and instructions', () => { layer.close(); g.settings(); }, { icon: 'gear', explain: { key: 'blocked.setting', title: 'Tracker settings', text: 'Opens tracker syntax, teaching and new field defaults.' } }));
+    }
+
     /** Hero's menu for the open book (the ⋮ by its name in the entry panel). */
     function heroBookMenu(book) {
+        if (graph()?.stale()) render();
         layer.sheet(book, sh => {
             bookLinks.appendCharacterOpen(sh, book);
             switchRow(sh, 'Active globally', library.isGlobal(book), v => {
@@ -1143,6 +1159,7 @@ export function createApp(deps) {
                 menus().checkRows(sh, book, data);
             }
             exportBookItem(sh, book);
+            layoutMenuRows(sh, book);
             sh.append(layer.opt('Snapshots', () => snapshotsSheet(book), { icon: 'snap', val: '›', explain: { key: 'menu.snapshots' } }));
             sh.append(el('div', 'div'));
             sh.append(layer.opt('Rename', () => renameBook(book), { icon: 'edit', explain: { key: 'book.rename', title: 'Rename' } }));
@@ -1301,6 +1318,7 @@ export function createApp(deps) {
         sh.append(layer.opt('Guide', () => { layer.close(); openGuide(null); }, { icon: 'help', val: '›', explain: { key: 'menu.guide' } }));
         sh.append(layer.opt('Patch notes', () => { layer.close(); openPatchNotes(layer); }, { icon: 'entry', val: notesVersion, explain: { key: 'menu.notes' } }));
         sh.append(el('div', 'lbl', 'Canvas'));
+        if (book) layoutMenuRows(sh, book);
         if (graph()) sh.append(layer.opt('Find card', () => { layer.close(); graph().directory(); }, { icon: 'search' }));
         if (graph()) sh.append(layer.opt('Take unconnected entries off canvas', () => { layer.close(); graph().clearLoose(); }, { icon: 'x' }));
         // A trackpad pans with two fingers when the wheel scrolls; Ctrl+wheel and a pinch zoom either way.
@@ -1355,7 +1373,10 @@ export function createApp(deps) {
     function linksSheet(...a) { return menus().linksSheet(...a); }
     function moveToBookSheet(...a) { return menus().moveToBookSheet(...a); }
     function newEntryFolder(...a) { return menus().newEntryFolder(...a); }
-    function openMenu(...a) { return menus().openMenu(...a); }
+    function openMenu(...a) {
+        if (S.mode === 'hero' && graph()?.stale()) render();
+        return menus().openMenu(...a);
+    }
     function problemsSheet(...a) { return menus().problemsSheet(...a); }
     function renameBook(...a) { return menus().renameBook(...a); }
     function snapshotsSheet(...a) { return menus().snapshotsSheet(...a); }

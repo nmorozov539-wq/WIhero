@@ -1,7 +1,8 @@
 // WI Hero's way into SillyTavern's books: a working copy per book, saved through ST's own path (TECHNICAL_NOTES 9),
 // and the book-level actions (create, rename, duplicate, delete, export, global, links, World Info settings).
 // SillyTavern is reached through `ctx()` and the `WI` module namespace passed in (live bindings of world-info.js).
-import { upgradeBook } from '../book.js';
+import { assertBookWritable, upgradeBook } from '../book.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { writeBook as persistBook } from './book-write.js';
 import { adoptUiFields, forgetReusedNames } from './data.js';
 import { perf } from './perf.js';
@@ -26,7 +27,7 @@ const SEED_RETRY = 60000;
  */
 export const MAX_COPIES = 8;
 /** The cheap default summary: a book's entry count. Home passes a richer one (visible entries and tokens). */
-const countOf = data => Object.keys(data?.entries ?? {}).length;
+const countOf = data => Object.values(data?.entries ?? {}).filter(e => !hasManifestProperty(e)).length;
 const defaultSummary = (name, data) => ({ entries: countOf(data), total: countOf(data), tokens: 0 });
 
 /**
@@ -302,6 +303,7 @@ export function createLibrary({
         editable(name);
         const data = copies.get(name);
         if (!data) return undefined;
+        assertBookWritable(data);
         seen(name, data);
         let out;
         try { out = fn(data); } finally { dirty(name); touch(name); }

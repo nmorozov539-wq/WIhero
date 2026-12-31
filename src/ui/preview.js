@@ -6,6 +6,7 @@ import { decision } from '../engine/logic.js';
 import { advance, aliasRequest, baseState, chooseMask, holdingKeys, keepAtLoad, keywordOnSide, opensMet, settleScan, stateForScan } from '../engine/turn.js';
 import { itemTime, rowMet, waitTime } from '../engine/rows.js';
 import { FIELD, isGreetingStateKey } from '../engine/model.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { parseRegex, phraseMatcher } from '../engine/util.js';
 import { entryHasFilter, evaluateFilter, missingContextText } from '../filters.js';
 import { and, closedText, wording } from './logic-text.js';
@@ -238,6 +239,7 @@ function scanTurn({ entries, model, chat, opts, globals, words, current = chat.l
     };
 
     for (const entry of entries) {
+        if (hasManifestProperty(entry)) continue; // the manifest is never lore or a candidate
         const k = stKeyOf(entry);
         const node = model.byStKey.get(k);
         if (node?.moment || node?.functional) continue; // a Moment is never sent: its phrases are shown as its own highlights

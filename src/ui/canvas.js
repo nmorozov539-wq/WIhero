@@ -1311,7 +1311,7 @@ export function mountCanvas(vp, d) {
 
     /** A tap on `t`; `e` gives the point, so a piece armed on the bar lands where the tap was. */
     function tapAt(t, e = null) {
-        if (d.tapTarget?.(hitOf(t), e ? pointAt(e.clientX, e.clientY) : null)) return;
+        if (d.tapTarget?.(hitOf(t), e ? pointAt(e.clientX, e.clientY) : null, t)) return;
         const fl = t.closest?.('[data-flip]');
         if (fl) { flip(fl.dataset.flip, Number(fl.dataset.d)); return; }
         const port = t.closest?.('[data-port]');

@@ -162,7 +162,7 @@ long runs, restart the mock with `MOCK_KEEP_LOG=1 node e2e/mock.mjs` to retain p
 
 ## Logic V2 graph
 
-Run `CHROMIUM=/usr/bin/google-chrome-stable node e2e/v2-setup.mjs` to exercise the desktop drawer and canvas with an ordinary synthetic book. It covers placement, removal, pack drawing and group drops with Undo. A second fixture covers overlapping OR branches, manual link shaping, Moment membership, protected selections, alias dragging, drawer edits and batch alias undo.
+Run `CHROMIUM=/usr/bin/google-chrome-stable node e2e/v2-setup.mjs` to exercise the desktop drawer and canvas with an ordinary synthetic book. It covers placement, removal, pack drawing and group drops with Undo. A second fixture covers overlapping OR branches, manual link shaping, Moment membership, protected selections, alias dragging, drawer edits and batch alias undo. Both setup and touch use `pack-layout.mjs` to check alias movement and the drawn path from a pack to a card below it. The final check covers promotion with confirmation, local Undo after applying a shared layout and tracker defaults before creating fields.
 
 Run `CHROMIUM=/usr/bin/google-chrome-stable node e2e/v2-touch.mjs` for the integrated editor in the in-memory harness with emulated touch. It builds an empty book into a pack with a Moment and a character greeting, edits both delays, checks mixed group memory and previews without writing.
 

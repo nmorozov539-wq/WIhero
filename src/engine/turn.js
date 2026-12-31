@@ -2,6 +2,7 @@ import { advanceLogic, decision, renderFields, scanLogic } from './logic.js';
 // One chat turn: the state a scan uses, what may fire, settling the scan, and the snapshot after the reply.
 // Pure: data in, decisions out. The ST side (src/st-hooks.js) applies them. See BUILD_SPEC 6.
 import { FIELD, GREETINGS } from './model.js';
+import { hasManifestProperty } from './manifest.js';
 import { anyRowMet, itemTime, newestTexts, rowMet } from './rows.js';
 import { initialState, readState } from './state.js';
 import { getStringHash, parseRegex } from './util.js';
@@ -249,6 +250,7 @@ export function mayFire(node, state, chat, model) {
  * @param {Set<string>} [sticky] world.uid keys ST is about to hold by sticky: a running sticky finishes.
  */
 export function keepAtLoad(entry, model, state, chat, sticky) {
+    if (hasManifestProperty(entry)) return false;
     const node = model.byStKey.get(`${entry.world}.${entry.uid}`);
     if (!node) return true;
     if (node.logic !== undefined) return !node.functional && decision(node, state).status === 'open';
@@ -288,6 +290,7 @@ export function settleScan(model, state, { activated, byDropped = new Set(), sti
     const drop = key => { if (!sticky.has(key)) out.drop.add(key); };
 
     for (const k of activated) {
+        if (model.manifestKeys?.has(k)) { out.drop.add(k); continue; }
         const node = nodeOf(k);
         if (byDropped.has(k) || (node?.logic !== undefined && (node.functional || decision(node, state).status !== 'open'))) out.drop.add(k);
     }

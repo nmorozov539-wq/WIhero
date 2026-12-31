@@ -3,6 +3,7 @@
 // link engine (src/link-engine, D12). Lifted from the demo (demo/wihero-demo.html, in the git history) with its numbers
 // kept. Pure: no DOM, so it is tested with node --test.
 import { rawConfig, isMoment } from '../engine/model.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { isObject } from '../engine/util.js';
 import { cardKey, configOf, strategyOf, titleOf } from './data.js';
 
@@ -49,7 +50,7 @@ export function canvasBook(data, { folderOf = () => '', problems = new Set(), gr
     // Each row keeps its index in the stored gate (`ri`), so a tap on the canvas finds it again.
     const rows = rs => (Array.isArray(rs) ? rs.map((row, ri) => (Array.isArray(row) ? Object.assign(row.map(ref).filter(Boolean), { ri }) : [])).filter(row => row.length) : []);
     const list = (xs) => (Array.isArray(xs) ? xs.filter(x => typeof x === 'string').map(ref) : []);
-    const E = Object.values(data?.entries ?? {}).sort((a, b) => (a.displayIndex ?? a.uid) - (b.displayIndex ?? b.uid) || a.uid - b.uid).map(entry => {
+    const E = Object.values(data?.entries ?? {}).filter(entry => !hasManifestProperty(entry)).sort((a, b) => (a.displayIndex ?? a.uid) - (b.displayIndex ?? b.uid) || a.uid - b.uid).map(entry => {
         const c = rawConfig(entry) ? (configOf(entry) ?? {}) : {};
         const s = strategyOf(entry);
         // Greeting rules stored on this entry (BUILD_SPEC 15.3); `via` aims them at a pack.

@@ -9,6 +9,7 @@ import { createSnapshots } from './src/ui/snapshots.js';
 import { createLazyApp } from './src/ui/lazy-app.js';
 import { mountPanel, renderNotice, renderWhenVisible } from './src/panel.js';
 import { createHooks } from './src/st-hooks.js';
+import { hasManifestProperty } from './src/engine/manifest.js';
 import { perf } from './src/ui/perf.js';
 import { createCatchUpDialog } from './src/catch-up-dialog.js';
 import { createBubble } from './src/bubble.js';
@@ -218,7 +219,7 @@ const library = createLibrary({
     // M2: Home draws a book's count from this summary instead of loading the book, and the library keeps the open
     // book and any book with undo states loaded. The editor may not be loaded yet (L1), so the fallback answers the
     // entry count alone; once it is, the app adds the visible count and tokens.
-    summarize: (name, data) => (app ? app.summarizeBook(name, data) : { entries: Object.keys(data?.entries ?? {}).length }),
+    summarize: (name, data) => (app ? app.summarizeBook(name, data) : { entries: Object.values(data?.entries ?? {}).filter(e => !hasManifestProperty(e)).length }),
     pinned: () => app?.pinnedBooks?.() ?? [],
 });
 // An edit still inside its save delay is lost if the page goes away (a reload, or a phone switching apps): save it

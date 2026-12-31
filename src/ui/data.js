@@ -1,8 +1,9 @@
 // Pure helpers over a book's data ({ entries: { uid: entry } }) and WI Hero's own settings (BUILD_SPEC 8.2).
 // No DOM, no SillyTavern imports, so they are tested with node --test.
 import { FIELD, normalize, rawConfig } from '../engine/model.js';
+import { hasManifestProperty } from '../engine/manifest.js';
 import { slugify, uniqueId } from '../engine/util.js';
-import { writeConfig } from '../book.js';
+import { assertBookWritable, writeConfig } from '../book.js';
 import { filterForWrite, filterText, isEmptyFilter } from '../filters.js';
 import { perf } from './perf.js';
 
@@ -25,8 +26,8 @@ export const logicName = v => (LOGIC.find(([k]) => k === Number(v)) ?? LOGIC[0])
 export const entriesOf = data => Object.values(data?.entries ?? {});
 export const titleOf = e => e?.comment || (Array.isArray(e?.key) && e.key[0]) || 'Untitled';
 export const idOf = e => rawConfig(e)?.id;
-/** The story logic in the current shape, or null. */
-export const configOf = e => { const raw = rawConfig(e); return raw ? normalize(raw).config : null; };
+/** The story logic in the current shape, or null. Manifests are book metadata, not entries. */
+export const configOf = e => { if (hasManifestProperty(e)) return null; const raw = rawConfig(e); return raw ? normalize(raw).config : null; };
 
 /** Where WI Hero files an entry in its settings: `id:<wihero id>`, or `uid:<n>` for one without an id. */
 export const cardKey = e => idOf(e) ? `id:${idOf(e)}` : `uid:${e.uid}`;
@@ -48,6 +49,7 @@ export function freeUid(data) {
  * @returns {object} the entry
  */
 export function addEntry(data, template, defaults = {}, fields = {}) {
+    assertBookWritable(data);
     const uid = freeUid(data);
     const entry = { uid, ...structuredClone(template), ...structuredClone(defaults), ...fields, uid };
     entry.displayIndex ??= uid;
@@ -70,6 +72,7 @@ export const idsIn = data => new Set(entriesOf(data).map(idOf).filter(Boolean));
 
 /** A copy of an entry in the same book: a new uid and, if it has story logic, a fresh id (BUILD_SPEC 2.4). */
 export function duplicateEntry(data, uid) {
+    assertBookWritable(data);
     const source = data.entries[uid];
     const copy = structuredClone(source);
     copy.uid = freeUid(data);
@@ -86,6 +89,8 @@ export function duplicateEntry(data, uid) {
  * @returns {object} the entry in the target book
  */
 export function moveEntry(from, uid, to) {
+    assertBookWritable(from);
+    assertBookWritable(to);
     const entry = structuredClone(from.entries[uid]);
     removeEntry(from, uid);
     entry.uid = freeUid(to);
@@ -102,6 +107,7 @@ export function moveEntry(from, uid, to) {
  * (world-info.js deleteWIOriginalDataValue), so a later entry given the same uid doesn't pick up the old one.
  */
 export function removeEntry(data, uid) {
+    assertBookWritable(data);
     delete data.entries[uid];
     const original = data.originalData?.entries;
     if (!Array.isArray(original)) return;
@@ -249,6 +255,7 @@ export function paramSummary(e) {
 
 /** Sets a parameter on an entry. `by` goes into the story logic; probability also turns useProbability on, like ST. */
 export function setParam(data, uid, p, value) {
+    assertBookWritable(data);
     const e = data.entries[uid];
     if (p.logic) {
         const config = { ...(configOf(e) ?? {}) };
@@ -456,9 +463,10 @@ export function sortEntries(entries, by = 'order') {
  *   nothing moved.
  */
 export function reorderEntries(data, uids, target, after = false) {
+    assertBookWritable(data);
     const moving = new Set(uids.map(Number));
     if (moving.has(Number(target))) return null;
-    const all = sortEntries(Object.values(data.entries ?? {}), 'order').map(e => e.uid);
+    const all = sortEntries(Object.values(data.entries ?? {}).filter(e => !hasManifestProperty(e)), 'order').map(e => e.uid);
     const rest = all.filter(u => !moving.has(Number(u)));
     let at = rest.findIndex(u => Number(u) === Number(target));
     if (at < 0 || !all.some(u => moving.has(Number(u)))) return null;
@@ -501,6 +509,7 @@ export function search(books, query, currentBook) {
         if (has(b.name)) bookHits.push({ kind: 'book', book: b.name });
         if (b.folder && has(b.folder)) folders.set(`b:${b.folder}`, { kind: 'folder', folder: b.folder });
         for (const e of b.entries) {
+            if (hasManifestProperty(e)) continue;
             const f = b.folderOf(e);
             if (f && has(f)) folders.set(`${b.name}:${f}`, { kind: 'folder', book: b.name, folder: f });
             if (has(titleOf(e)) || (e.key ?? []).some(has)) (b.name === currentBook ? mine : others).push({ kind: 'entry', book: b.name, entry: e, current: b.name === currentBook });

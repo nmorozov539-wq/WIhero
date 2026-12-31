@@ -61,6 +61,7 @@ try {
         [{ id: 'begin', state: 'closed' }]);
     await page.unroute('**/api/worldinfo/edit');
     await ev(book => wihero.library.flush(book), book);
+    before.entries[0].extensions.wihero.logic.manifest.version = 1;
     before.entries[2].extensions.wihero.logic.when = [{ id: 'begin', state: 'closed' }];
     assert.deepEqual(await read(), before);
     await open();
@@ -72,6 +73,24 @@ try {
     await ev(name => wihero.library.flush(name), book);
     assert.equal((await read()).entries[4].extensions.wihero.logic.aliases[0].priority,270);
     console.log('Search gate failed safely, retried, independently read and reopened. Alias priority persisted');
+    const share = async () => {
+        await ui.locator('.tabbar .iconbtn').first().click();
+        await tap('.sheet .opt:has-text("Save shared layout")');
+    };
+    const beforeSharing = await read();
+    await page.route('**/api/worldinfo/edit', route => route.request().postDataJSON().name === book
+        ? route.fulfill({ status: 500, body: 'Test failure' }) : route.continue());
+    await share();
+    await ui.locator('.toast').filter({ hasText: /draft/ }).waitFor();
+    assert.deepEqual(await read(), beforeSharing);
+    const draft = await ev(name => wihero.library.peek(name).entries[0].extensions.wihero.logic.manifest, book);
+    assert.ok(draft.layout.cards.search.frame);
+    await page.unroute('**/api/worldinfo/edit');
+    await ev(name => wihero.library.flush(name), book);
+    const sharedBook = await read();
+    assert.deepEqual(sharedBook.entries[0].extensions.wihero.logic.manifest, draft);
+    assert.equal(Object.values(sharedBook.entries).filter(e => e.extensions?.wihero?.logic?.manifest).length,1);
+    console.log('Shared layout survived failed save and retry, independently verified one manifest');
     await page.setViewportSize({ width: 1400, height: 1000 });
     await start('WIHero-N1');
     await ev(async name => {

@@ -22,6 +22,7 @@ test('Search pack keeps its Moment and a greeting alternative after reopening', 
         assert.deepEqual(ref, greeting);
         return 'canvas-start';
     }), rows);
+    before.entries[0].extensions.wihero.logic.manifest.version = 1;
     before.entries[2].extensions.wihero.logic.when = [[{ moment: 'begin' }], [greeting]];
     assert.deepEqual(saved, before);
     const model = buildModel(Object.values(saved.entries).map(e => ({ ...e, world: 'Search' })),
@@ -33,6 +34,7 @@ test('Search pack keeps its Moment and a greeting alternative after reopening', 
 
 test('V2 gate edits preserve flat and grouped rows and leave other book data intact', () => {
     const data = book(), before = reopen(data);
+    before.entries[0].extensions.wihero.logic.manifest.version = 1;
     for (const kind of ['when', 'until']) writeV2Gate(data, 2, kind, readV2Gate(data.entries[2], kind));
     assert.deepEqual(data, before);
     writeV2Gate(data, 2, 'until', [[{ id: 'begin', state: 'closed' }]]);

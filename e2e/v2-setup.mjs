@@ -1,3 +1,4 @@
+import { packLayout, packCrossings } from './pack-layout.mjs';
 // Synthetic Hero setup on an ordinary book, starting in the entry drawer.
 import { createRequire } from 'node:module';
 import http from 'node:http';
@@ -327,6 +328,22 @@ try {
     await $('.histbtns button').first().click();
     assert.equal(await $('.alias-card').count(),0);
     ok('Batch alias creation retains pack membership and undoes in one step');
+    const movable = await packLayout(page);
+    const beforeMove = await current();
+    const [ax,ay] = await center(movable);
+    await drag(ax,ay,ax,ay+84);
+    assert.ok((await center(movable))[1] > ay+40, 'drag repositions the alias');
+    assert.equal(await $('#sheet[data-view=alias]').count(),0);
+    assert.deepEqual(await current(),beforeMove);
+    const moved = await center(movable);
+    await drag(...moved,...await center(node('member')));
+    assert.deepEqual(await center(movable),moved,'occupied drops return to the last free position');
+    await $('.histbtns button').first().click();
+    assert.ok(Math.abs((await center(movable))[1]-ay)<2);
+    assert.equal(await packCrossings(page),0,'an outgoing pack route must stay outside the pack body');
+    ok('Move an alias, undo the layout only and route around the pack');
+
+    await checkSharedLayout();
     assert.deepEqual(errors,[]);
 } catch (error) {
     console.error(errors);
@@ -335,4 +352,53 @@ try {
 } finally {
     await browser.close();
     server.close();
+}
+
+async function checkSharedLayout() {
+    // New synthetic book state for the native-to-shared-layout round trip.
+    await page.goto(`${BASE}?reset`);
+    await $('.tab').first().waitFor();
+    await page.evaluate(book => {
+        const S = wihero.app.state;
+        S.mode = 'hero';
+        S.hero.book = book;
+        S.hero.active = 'canvas';
+        wihero.app.refresh();
+    }, book);
+    await $('.vp').waitFor();
+    assert.equal(await $('.vp .card').count(),0);
+    const command = async name => {
+        await $('.tabbar .iconbtn').first().click();
+        await $('.sheet .opt:has-text("' + name + '")').click();
+    };
+    const read = () => page.evaluate(book => wihero.library.peek(book).entries, book);
+    const metadata = entries => Object.values(entries).find(e => e.extensions?.wihero?.logic?.manifest)?.extensions.wihero.logic.manifest;
+    const before = await read();
+    await row(0).locator('.dotc').click();
+    await command('Save shared layout');
+    await $('.sheet:has-text("Assign IDs and save") button:has-text("Cancel")').click();
+    assert.deepEqual(await read(), before);
+    await command('Save shared layout');
+    await $('.sheet button:has-text("Assign IDs and save")').click();
+    const after = await read();
+    const id = after[0].extensions?.wihero?.id;
+    assert.ok(id && !id.startsWith('native'), JSON.stringify(await $('.toast').allTextContents()));
+    assert.deepEqual(after[1],before[1]);
+    assert.deepEqual(Object.keys(metadata(after).layout.cards), [id]);
+    await command('Take unconnected entries off canvas');
+    assert.equal(await $('.vp .card').count(),0);
+    await command('Use shared layout');
+    await $('.vp .card').first().waitFor();
+    await $('.histbtns button').first().click();
+    assert.equal(await $('.vp .card').count(),0);
+    assert.deepEqual(await read(),after);
+    ok('sharing asks before assigning a stable ID, leaves unplaced entries alone and undoes locally');
+    await command('Tracker syntax and instructions');
+    await $('[aria-label="Who can write new fields"]').selectOption('both');
+    await $('[aria-label="New field format"]').selectOption('block');
+    await $('.sheet button').filter({hasText:/^Save$/}).click();
+    const settings = metadata(await read());
+    assert.deepEqual(settings.newField, {by:'both',shape:'block'});
+    assert.deepEqual(settings.layout, metadata(after).layout);
+    ok('new field defaults can be saved before the first tracker without changing shared layout');
 }

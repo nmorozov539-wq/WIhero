@@ -5,6 +5,24 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
+        version: '0.50.4',
+        date: '2026-12-31',
+        groups: [{
+            title: 'Sharing a book',
+            items: [
+                'Choose Save shared layout before exporting to include card positions, pack sizes and edited links in the book.',
+                'Your own arrangement takes priority. Choose Use shared layout to try the author’s arrangement, then Undo to switch back.',
+                'Choose a default speaker and format for new trackers. Existing trackers keep their settings.',
+            ],
+        }, {
+            title: 'Packs and aliases',
+            items: [
+                'Drag an alias to move it inside its pack. Tap it to edit its settings, with more room for priority on phones.',
+                'Links leaving a pack now go around the zone to reach outside entries.',
+            ],
+        }],
+    },
+    {
         version: '0.50.3',
         date: '2026-12-31',
         groups: [{

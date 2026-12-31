@@ -1,10 +1,11 @@
 import { compileLogic } from './logic-model.js';
+import { analyzeManifest, compatibleSides, FIELD, hasManifestProperty, rawConfig } from './manifest.js';
+export { FIELD, rawConfig };
 // The model: every book's story logic reduced to open rules and close rules per entry.
 // Pure, no SillyTavern imports. See docs/archive/spec/BUILD_SPEC.md sections 2–3 and docs/archive/spec/CONCEPTS.md 3 and 5.
 import { canonical, clone, getStringHash, isObject } from './util.js';
 import { DEFAULT_SYNTAX, DEFAULT_TEACH, compileSyntax, normLabel, readWritten, slotKey, syntaxProblems } from './written.js';
 
-export const FIELD = 'wihero';
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
 const PACK_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/;
@@ -32,11 +33,6 @@ export const greetingKey = (book, ref) => `${book}/@${ref.char}:${ref.greeting}`
 export const isGreetingStateKey = key => typeof key === 'string' && /^.*\/@[^:]+:\d+$/.test(key);
 
 const label = entry => entry.comment || (Array.isArray(entry.key) && entry.key[0]) || `uid ${entry.uid}`;
-
-/** The stored story logic of an entry, wherever it is: `extensions.wihero`, or the old top-level `wihero`. */
-export function rawConfig(entry) {
-    return entry?.extensions?.[FIELD] ?? entry?.[FIELD];
-}
 
 const isGreetingRef = x => isObject(x) && 'greeting' in x;
 
@@ -149,7 +145,7 @@ const FIELDS = ['logic', 'id', 'gate', 'gatesFor', 'closeGate', 'closesFor', 'gl
 const NOT_ON_MOMENT = { glue: 'glue', masks: 'masks', once: 'Once', switch: 'a switch', closeGate: 'Closes when', dice: 'dice', written: 'written text' };
 
 /** Whether an ST entry is a Moment (CONCEPTS 3.13): a WI Hero entry flagged `moment: true`. */
-export const isMoment = entry => rawConfig(entry)?.moment === true;
+export const isMoment = entry => !hasManifestProperty(entry) && rawConfig(entry)?.moment === true;
 const BY = ['user', 'char'];
 
 /**
@@ -175,6 +171,13 @@ export function buildModel(entries, options = {}) {
     // The option being present is what makes this a runtime model: null means no avatar, so no greeting refs at all.
     const hasActiveAvatar = Object.hasOwn(options, 'activeAvatar');
     const activeAvatar = hasActiveAvatar && typeof options.activeAvatar === 'string' ? options.activeAvatar : null;
+    const entriesByBook = new Map();
+    for (const entry of entries ?? []) {
+        if (!entriesByBook.has(entry.world)) entriesByBook.set(entry.world, []);
+        entriesByBook.get(entry.world).push(entry);
+    }
+    const manifestBooks = new Map([...entriesByBook].map(([book, list]) => [book, analyzeManifest(list, { book })]));
+    const manifestKeys = new Set((entries ?? []).filter(hasManifestProperty).map(stKey));
 
     const report = (node, message, { warning = false, blocking = !warning } = {}) => {
         if (blocking) node.blocked = true;
@@ -183,6 +186,7 @@ export function buildModel(entries, options = {}) {
 
     // 1. Read every entry's config.
     for (const entry of entries ?? []) {
+        if (hasManifestProperty(entry)) continue;
         const raw = rawConfig(entry);
         if (raw === undefined || raw === null) continue;
         const { config } = normalize(raw, true);
@@ -251,6 +255,38 @@ export function buildModel(entries, options = {}) {
         for (const [id, list] of ids) {
             if (list.length > 1) for (const node of list) report(node, `id "${id}" is used by more than one entry`);
             if (list.length) nodes.set(list[0].key, list[0]);
+        }
+    }
+
+    // 2b. Book manifests: classify before compiling any V2 fields. A damaged manifest only suspends its book's V2 logic.
+    const manifestIssue = (book, message, { warning = false, entry = null } = {}) => {
+        const e = entry ?? manifestBooks.get(book)?.entry ?? (entries ?? []).find(x => x.world === book);
+        const stKeyOfEntry = e ? stKey(e) : null;
+        issues.push({
+            key: null, stKey: stKeyOfEntry, book, id: e ? rawConfig(e)?.id ?? null : null,
+            label: entry ? label(entry) : 'Book manifest', message,
+            ...(warning ? { warning: true } : {}),
+        });
+    };
+    for (const [book, analysis] of manifestBooks) {
+        const v2Nodes = [...nodes.values()].filter(n => n.book === book && n.logic !== undefined);
+        if (analysis.status === 'invalid') {
+            const affected = [...new Set([
+                ...analysis.candidates.map(e => e.uid),
+                ...analysis.v2.map(e => e.uid),
+            ])].sort((a, b) => a - b);
+            manifestIssue(book, `Book manifest is invalid: ${analysis.reason}. Affected entry UIDs: ${affected.join(', ')}. V2 logic and teaching are suspended and Hero writes are blocked.`, { entry: analysis.entry });
+            for (const node of v2Nodes) node.blocked = true;
+        }
+        for (const problem of analysis.problems) {
+            if (problem.scope === 'safeguard') manifestIssue(book, problem.message, { warning: true, entry: analysis.entry });
+            else if (analysis.status === 'invalid') continue;
+            else if (problem.scope === 'missing') {
+                const first = v2Nodes[0];
+                if (first) report(first, problem.message, { warning: true });
+            } else if (problem.scope === 'layout') {
+                manifestIssue(book, `${problem.message} The shared layout is ignored; replace or remove it before changing book settings.`, { warning: true, entry: analysis.entry });
+            }
         }
     }
 
@@ -611,7 +647,7 @@ export function buildModel(entries, options = {}) {
             if (first) report(node, `its Closes when is always met before Waits for row ${JSON.stringify(row.raw)} is, so that row can never let it fire`, { warning: true });
         }
     }
-    const v2 = compileLogic(nodes, options, report, greetingInfo);
+    const v2 = compileLogic(nodes, options, report, greetingInfo, manifestBooks);
     for (const info of greetings.values()) {
         const g = { key: info.key, stKey: null, book: info.book, id: null, label: info.ref.name || info.ref.char, blocked: false };
         if (info.problem) report(g, `${info.problem}: it doesn't fire until it is re-picked`, { blocking: false });
@@ -619,8 +655,76 @@ export function buildModel(entries, options = {}) {
     }
 
     const { slots, trackers } = buildTrackers(nodes, report);
+    manifestLayoutIssues(manifestBooks, nodes, options, manifestIssue);
     // The avatar the greeting refs were compiled for: undefined when the caller did not filter, null for no character.
-    return { ...v2, nodes, byStKey, issues, packs, switches, riders, greetings, slots, trackers, activeAvatar: hasActiveAvatar ? activeAvatar : undefined };
+    return { ...v2, nodes, byStKey, issues, packs, switches, riders, greetings, slots, trackers, manifestKeys, activeAvatar: hasActiveAvatar ? activeAvatar : undefined };
+}
+
+/** Whether a shared layout route still names its branch in the receiver's persisted gate. */
+function routeMatchesGate(route, logic, layout) {
+    const raw = logic?.[route.gate];
+    if (!Array.isArray(raw) || !raw.length) return false;
+    const rows = Array.isArray(raw[0]) ? raw : [raw];
+    let occurrence = 0;
+    for (const row of rows) {
+        if (!Array.isArray(row)) continue;
+        for (const ref of row) {
+            if (!ref || typeof ref !== 'object') continue;
+            let hit = false;
+            if (route.field) {
+                hit = ref.id === route.from && ref.field === route.field;
+            } else if (route.state === 'started') {
+                const opening = layout.cards?.[route.from]?.opening;
+                hit = !!opening && 'greeting' in ref && ref.char === opening.char && ref.greeting === opening.greeting &&
+                    (opening.fp ?? null) === (ref.fp ?? null);
+            } else if (route.state === 'happened') {
+                hit = ref.moment === route.from || (ref.id === route.from && ref.state === 'happened');
+            } else {
+                hit = ref.id === route.from && (ref.state ?? 'open') === route.state;
+            }
+            if (!hit) continue;
+            if (occurrence === route.occurrence) return true;
+            occurrence++;
+        }
+    }
+    return false;
+}
+
+/** Warnings for stale semantic references in a valid shared layout; the layout itself still loads. */
+function manifestLayoutIssues(manifestBooks, nodes, options, issue) {
+    for (const [book, analysis] of manifestBooks) {
+        if (analysis.layoutState !== 'valid' || !analysis.layout) continue;
+        const layout = analysis.layout;
+        const persisted = analysis.persistedIds;
+        for (const [key, card] of Object.entries(layout.cards)) {
+            if (card.opening) {
+                const ref = card.opening;
+                if (options.greetingFp) {
+                    const fp = options.greetingFp(ref.char, ref.greeting);
+                    const ok = fp !== undefined && fp !== null && (ref.fp === undefined || String(fp) === String(ref.fp));
+                    if (!ok) issue(book, `Shared layout greeting card "${key}" refers to a missing or changed greeting and is ignored.`, { warning: true, entry: analysis.entry });
+                }
+            } else if (!persisted.has(key)) {
+                issue(book, `Shared layout card "${key}" is not an entry ID in this book and is ignored.`, { warning: true, entry: analysis.entry });
+                continue;
+            }
+            const logic = card.opening ? {} : nodes.get(entryKey(book, key))?.config?.logic ?? {};
+            if (card.frame && !logic.pack) {
+                issue(book, `Shared layout frame on "${key}" is ignored because it is not a pack.`, { warning: true, entry: analysis.entry });
+            }
+            const pins = compatibleSides(logic, card.sides, { opening: !!card.opening });
+            for (const problem of pins.problems) {
+                issue(book, `Shared layout pin ${problem.kind} on "${key}" is not compatible with that card and is ignored.`, { warning: true, entry: analysis.entry });
+            }
+        }
+        for (const route of layout.routes ?? []) {
+            if (!persisted.has(route.to)) continue;
+            const logic = nodes.get(entryKey(book, route.to))?.config?.logic;
+            if (!routeMatchesGate(route, logic, layout)) {
+                issue(book, `Shared layout route from "${route.from}" to "${route.to}" no longer matches a ${route.gate} branch and is ignored.`, { warning: true, entry: analysis.entry });
+            }
+        }
+    }
 }
 
 /**

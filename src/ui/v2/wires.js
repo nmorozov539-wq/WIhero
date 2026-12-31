@@ -1,14 +1,47 @@
 import { CH, CW, NORM, SIDE_OF } from '../canvas-graph.js';
+import { routeBase, routeKey } from '../../engine/route-key.js';
 
 export const sides = ['left', 'right', 'top', 'bottom'];
+// The bottom of a pack title is flush against its body. A leader leaving
+// that edge starts inside the obstacle, so even the route search can fail.
+export const socketEdges = rule => rule.pack ? ['left', 'right', 'top'] : sides;
 export const normal = side => NORM[SIDE_OF[side]];
 export const inputKey = kind => kind === 'when' ? 'gin' : 'cin';
 export const outputKey = ref => ref.field ? 'fields' : 'states';
 const gates = ['when','until'];
 
+// A socket needs room for its leader and a turn. Index the upper-left
+// corners of the fixed-size cards once instead of scanning the book per port.
+function socketClearance(cards) {
+    const gap = 24;
+    const column = p => Math.floor(p.x / (CW + gap));
+    const row = p => Math.floor(p.y / (CH + gap));
+    const grid = new Map();
+    for (const p of cards) {
+        const key = column(p) + ',' + row(p);
+        if (!grid.has(key)) grid.set(key,[]);
+        grid.get(key).push(p);
+    }
+    return card => {
+        const blocked = new Set();
+        const x = column(card), y = row(card);
+        for (let i=x-1; i<=x+1; i++) for (let j=y-1; j<=y+1; j++) {
+            for (const other of grid.get(i + ',' + j) ?? []) {
+                const dx = other.x-card.x, dy = other.y-card.y;
+                if (Math.abs(dx) < CW && Math.abs(dy) >= CH && Math.abs(dy) <= CH+gap)
+                    blocked.add(dy < 0 ? 'top' : 'bottom');
+                if (Math.abs(dy) < CH && Math.abs(dx) >= CW && Math.abs(dx) <= CW+gap)
+                    blocked.add(dx < 0 ? 'left' : 'right');
+            }
+        }
+        return blocked;
+    };
+}
+
 // One group per side for the state dots and diamonds. The two input sockets
 // can share a side. Prefer facing the connected cards unless pinned by hand.
-export function socketSides(ids, rules, pos) {
+export function socketSides(ids, rules, pos, aliases = []) {
+    const clearance = socketClearance([...ids.map(pos), ...aliases]);
     const partners = new Map(ids.map(id => [id, { states:[], fields:[], gin:[], cin:[] }]));
     for (const id of ids) for (const kind of gates) {
         for (const ref of rules[id][kind]?.flat() ?? []) {
@@ -19,6 +52,7 @@ export function socketSides(ids, rules, pos) {
     for (const [id, groups] of partners) {
         const card = pos(id);
         const manual = card.sides ?? {};
+        const blocked = clearance(card);
         const result = {};
         const used = new Set();
         const keys = ['gin','cin','states','fields'].filter(k => groups[k].length || k === 'states' || (k === 'fields' && rules[id].fields?.length));
@@ -30,6 +64,7 @@ export function socketSides(ids, rules, pos) {
                 if (manual[k] === side) return 10000;
                 const [x,y] = normal(side);
                 let value = side === horizontal ? .15 : 0;
+                if (blocked.has(side)) value -= 2 * targets.length + 1;
                 for (const t of targets) {
                     const dx = (t.x-card.x)/CW, dy = (t.y-card.y)/CH;
                     value += (dx*x+dy*y) / (Math.hypot(dx,dy) || 1);
@@ -37,7 +72,7 @@ export function socketSides(ids, rules, pos) {
                 return value;
             };
             const input = k === 'gin' || k === 'cin';
-            const available = sides.filter(side => !used.has(side) || (input && (result.gin === side || result.cin === side)));
+            const available = socketEdges(rules[id]).filter(side => !used.has(side) || (input && (result.gin === side || result.cin === side)));
             result[k] = available.sort((a,b) => score(b)-score(a))[0];
             used.add(result[k]);
         }
@@ -59,9 +94,10 @@ export function routeGates(ids, rules, pos, view, origin, badge) {
     const wires = [];
     const counts = new Map();
     const badges = [];
-    const obstacles = [...view.R.values()].filter(r => !r.pack).concat(view.aliasObstacles);
+    const obstacles = [...view.R.values(), ...view.aliasObstacles];
     function join(id, kind, port, alt, distance, across) {
         const free = p => ![...obstacles, ...badges].some(r =>
+            (!r.pack || !r.members.includes(port.card)) &&
             p.x + 18 > r.x && p.x - 18 < r.x+r.w && p.y + 10 > r.y && p.y - 10 < r.y+r.h);
         let point = offset(port, distance, across);
         for (let i=1; !free(point) && i<=16; i++) {
@@ -88,10 +124,10 @@ export function routeGates(ids, rules, pos, view, origin, badge) {
             for (const ref of group) {
                 const from = origin(ref);
                 // Keep shapes with their source socket after unrelated rows move.
-                const base = [ref.id, ref.field ? 'field:'+ref.field : ref.state, id, kind].join('|');
+                const base = routeBase(ref.id, ref, id, kind);
                 const count = counts.get(base) ?? 0;
                 counts.set(base,count+1);
-                const key = base+'|'+count;
+                const key = routeKey(ref.id, ref, id, kind, count);
                 wires.push({id:key, kind, from, to, slot:slot++, head:refs.length===1, shape:pos(ref.id).routes?.[key]});
             }
         }

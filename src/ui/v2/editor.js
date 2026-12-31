@@ -1,19 +1,22 @@
 import { aliasBoxes, aliasControls, aliasForm, aliasStrategy, arrangeAliases, packAliases } from './aliases.js';
 import { stateForScan } from '../../engine/turn.js';
+import { readBookManifest, patchManifest } from '../../book.js';
+import { manifestBlockReason } from '../../engine/manifest.js';
+import { localLayoutOf, promotionPlan, buildSharedLayout, remapRules, remapCards, resolveSharedGreeting, promoteSharedLayout } from './layout.js';
+import { slugify, uniqueId } from '../../engine/util.js';
 import { createLinkEngine } from '../../link-engine/index.js';
 import { mountPieceBar, disposePieceBar, BAR } from '../piecebar.js';
 import { mountCanvas } from '../canvas.js';
 import { canvasBook, LR, CW, CH, snap } from '../canvas-graph.js';
-import { el, swEl } from '../dom.js';
+import { btn, el, swEl } from '../dom.js';
 import { editParam, paramRow } from '../entry-page.js';
-import { drawRoutes, endpoint, inputKey, outputKey, routeGates, sides, socketSides } from './wires.js';
+import { drawRoutes, endpoint, inputKey, outputKey, routeGates, socketEdges, socketSides } from './wires.js';
 import { batchOffset, nearby, overlaps, cardBox, envelope, wrap, shift, fitPack } from './placement.js';
 import { connected, catalogue, readGraph, stageGraph, freshId } from './book.js';
 import { PARAMS, STRATEGY_NAME, paramChanged, paramText, paramValue, setParam, strategyOf } from '../data.js';
 import { openBuilder } from '../tracker-ui.js';
-import { ensureManifest, writeConfig } from '../../book.js';
 import { ic } from '../icons.js';
-import { buildModel, rawConfig } from '../../engine/model.js';
+import { buildModel } from '../../engine/model.js';
 
 const pieces = ['opens', 'closes', 'pack', 'moment', 'tracker'].map(k => BAR.find(p => p.k === k));
 pieces.splice(3,0,{ k:'alias', label:'Alias', c:'pack' });
@@ -28,7 +31,11 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     let openings = catalogue(ctx().characters ?? []);
     const data = library.peek(book);
     let version = library.bookVersion(book);
-    let { rules, taken, cards } = readGraph(data, openings, prefs().v2);
+    const initialInfo = readBookManifest(data);
+    let layoutState = initialInfo.layoutState;
+    const localLayout = prefs().v2;
+    const sharedLayout = localLayout == null && initialInfo.layoutState === 'valid' ? initialInfo.layout : null;
+    let { rules, taken, cards } = readGraph(data, openings, localLayout, sharedLayout);
     let ids = [];
     const names = Object.create(null);
     const byUid = new Map();
@@ -95,7 +102,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     const describe = ref => ref.state === 'started' ? 'Chat started with ' + names[ref.id] + (rules[ref.id].opening.missing ? ' (missing)' : '') :
         ref.state === 'happened' ? names[ref.id] + ' happened' : names[ref.id] + (ref.field ? ' · ' : ' is ') + caption(ref);
     let armed, source, selected, folded = false;
-    const router = createLinkEngine();
+    // Leave a traversable grid row between the Closed socket and the pack body.
+    const router = createLinkEngine({ clearance: 10 });
     let shaping;
     const canvas = mountCanvas(vp, {
         dir: LR, grid: true, router, routeLinks: decorate,
@@ -109,8 +117,14 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         },
         book: () => ({ m: graph, memory }), save() { prefs().v2Camera = memory.camera; saveSettings(); }, explaining, wheel,
         open: k => inspect(key(k)), tapEmpty: home, holdEmpty: placeHere, undo, toast() {},
-        tapTarget(hit, point) {
+        tapTarget(hit, point, element) {
             if (shaping) return true;
+            const alias = element?.closest('.alias-card');
+            if (alias) {
+                if (armed === 'alias' && aliasSources.length) aliasDestination(key(alias.dataset.of));
+                else if (!armed) editAlias(alias.dataset.alias,Number(alias.dataset.index),null,null,false);
+                return true;
+            }
             if (eventPiece(armed) && point) {
                 startEvent(armed, point, hit?.card ? key(hit.card) : packAt(point));
                 return true;
@@ -149,7 +163,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             if (r.uid != null) byUid.set(String(r.uid), id);
             names[id] = r.opening ? greetingTitle(r) : r.pack ? r.frame.name : r.label;
         }
-        socketSides(ids, rules, pos);
+        socketSides(ids, rules, pos, packs().flatMap(boxes));
         graph = canvasBook({ entries: drawingEntries() });
         for (const node of graph.E) {
             const r = rules[key(node.id)];
@@ -230,13 +244,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             return false;
         }
         const config = prefs();
-        const layout = {
-            manual: true,
-            openingIds: Object.entries(next).filter(([,r]) => r.opening).map(([id]) => id),
-            cards: structuredClone(memory.cards),
-            frames: Object.fromEntries(Object.entries(next).filter(([,r]) => r.pack).map(([id,r]) => [id, { w:r.frame.w, h:r.frame.h }])),
-            openings: Object.values(next).filter(r => r.opening).map(r => r.opening.ref),
-        };
+        const layout = localLayoutOf(next, memory.cards);
         try {
             const candidate = next === rules && !configure ? null : stageGraph(data, rules, next, template);
             configure?.(candidate);
@@ -400,27 +408,182 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     }
     function directory() {
         home();
-        const settings = Object.keys(rules).some(k => rules[k].fields?.length) ? row('syntax', 'gear', 'Tracker syntax and instructions') : '';
-        show('directory', esc(book), settings + '<input id="filter" placeholder="Find a card" aria-label="Find a card">' +
+        show('directory', esc(book), '<input id="filter" placeholder="Find a card" aria-label="Find a card">' +
             Object.keys(rules).map(k => row('find/' + k, rules[k].opening ? 'chat' : rules[k].moment ? 'spark' : rules[k].pack ? 'tag' : 'entry', esc(names[k]))).join(''), 'when', false);
         $('#filter').oninput = e => {
             for (const b of sheet.querySelectorAll('[data-action^="find/"]')) b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase());
         };
     }
+    const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     function syntaxSettings() {
-        const model = buildModel(entries(rules), openingOptions);
-        const writer = model.writers.get(book);
-        if (!writer) return layer.toast('Check tracker fields in Problems.');
-        openBuilder(layer, { ...writer, texts: (ctx().chat ?? []).filter(m => !m.is_user && !m.is_system).slice(-5).map(m => m.mes),
-            save(syntax, teach) {
-                save(rules, undefined, candidate => {
-                    ensureManifest(candidate);
-                    const manifest = Object.values(candidate.entries).find(e => rawConfig(e)?.logic?.manifest);
-                    const config = rawConfig(manifest);
-                    writeConfig(candidate, manifest.uid, { ...config, logic: { manifest: { ...config.logic.manifest, syntax, teach } } });
-                });
+        const info = readBookManifest(library.peek(book), { layout: false });
+        if (info.status === 'invalid') return layer.toast(`Book manifest is invalid (${info.reason}). Fix or remove it before changing book settings.`);
+        const effective = info.effective;
+        const slots = Object.entries(rules).flatMap(([id, r]) => (r.fields ?? []).map(f => ({
+            key: id + '|f:' + f.id, label: f.label, shape: f.shape === 'block' ? 'block' : 'line', describe: f.prompt ?? '',
+        })));
+        openBuilder(layer, {
+            book, slots, syntax: effective.syntax, teach: effective.teach, newField: effective.newField,
+            texts: (ctx().chat ?? []).filter(m => !m.is_user && !m.is_system).slice(-5).map(m => m.mes),
+            values: new Map(),
+            save(syntax, teach, newField) {
+                const patch = {};
+                if (!sameValue(syntax, effective.syntax)) patch.syntax = syntax;
+                if (!sameValue(teach, effective.teach)) patch.teach = teach;
+                if (newField && !sameValue(newField, effective.newField)) patch.newField = newField;
+                try {
+                    const current = library.peek(book);
+                    if (!current || stale()) throw Error('The book changed elsewhere. Reopen it and try again.');
+                    const candidate = structuredClone(current);
+                    patchManifest(candidate, patch);
+                    history.touch(book);
+                    if (JSON.stringify(candidate) !== JSON.stringify(current)) {
+                        const result = library.change(book, d => { Object.assign(d, candidate); return true; }, { quiet: true });
+                        if (!result) throw Error('Book no longer loaded');
+                        version = library.bookVersion(book);
+                    }
+                    history.touch(book);
+                    changed();
+                } catch (e) {
+                    layer.toast(e.message || 'Could not save book settings.');
+                }
             },
         });
+    }
+    function stableId(rule, used) {
+        const base = slugify(rule.label || rule.frame?.name) || 'entry';
+        return uniqueId(base, used);
+    }
+    function remapLocalLayout(layout, map) {
+        if (!layout || typeof layout !== 'object') return layout;
+        const next = structuredClone(layout);
+        next.cards = remapCards(next.cards ?? {}, map);
+        if (next.frames) next.frames = Object.fromEntries(Object.entries(next.frames).map(([k, v]) => [map.get(k) ?? k, v]));
+        return next;
+    }
+    async function commitSharedLayout(plan) {
+        if (stale()) return layer.toast('The book changed elsewhere. Reopen the canvas and try again.');
+        const source = library.peek(book);
+        if (!source || source !== data || version !== library.bookVersion(book))
+            return layer.toast('The book changed elsewhere. Reopen the canvas and try again.');
+        const map = new Map();
+        const used = new Set([...taken, ...Object.keys(rules)]);
+        for (const p of plan) {
+            const id = stableId(rules[p.id], used);
+            used.add(id);
+            map.set(p.id, id);
+        }
+        try {
+            const nextRules = map.size ? remapRules(rules, map) : rules;
+            const nextCards = map.size ? remapCards(memory.cards, map) : memory.cards;
+            const layout = buildSharedLayout(nextRules, nextCards);
+            const freshOpenings = catalogue(ctx().characters ?? []);
+            for (const [key, card] of Object.entries(layout.cards)) {
+                if (!card.opening) continue;
+                if (!resolveSharedGreeting(card.opening, freshOpenings).ok)
+                    throw Error(`Greeting card "${key}" does not match a current character greeting. Re-pick it before sharing.`);
+            }
+            const candidate = promoteSharedLayout(source, plan, map, layout);
+            const remappedLocal = map.size && prefs().v2 != null ? remapLocalLayout(prefs().v2, map) : null;
+            history.touch(book);
+            if (JSON.stringify(candidate) !== JSON.stringify(source)) {
+                const result = library.change(book, d => { Object.assign(d, candidate); return true; }, { quiet: true });
+                if (!result) throw Error('Book no longer loaded');
+                version = library.bookVersion(book);
+            }
+            if (remappedLocal) {
+                prefs().v2 = remappedLocal;
+                saveSettings();
+            }
+            savedLayout = prefs().v2;
+            for (const id of map.values()) taken.add(id);
+            openings = freshOpenings;
+            rules = nextRules;
+            memory.cards = nextCards;
+            cards = nextCards;
+            layoutState = 'valid';
+            history.touch(book);
+            draw();
+            home();
+            changed();
+        } catch (e) {
+            return layer.toast(e.message || 'Could not save the shared layout.');
+        }
+        try {
+            await library.flush(book);
+        } catch (e) {
+            return layer.toast('The shared layout is saved as a draft, but could not be written yet. It will retry.');
+        }
+        layer.toast('Shared layout saved');
+    }
+    function saveSharedLayout() {
+        if (stale()) return layer.toast('The book changed elsewhere. Reopen the canvas and try again.');
+        const problem = manifestBlockReason(Object.values(library.peek(book)?.entries ?? {}));
+        if (problem) return layer.toast(`Book manifest is invalid (${problem}). Fix or remove it before sharing this layout.`);
+        const plan = promotionPlan(rules, memory.cards);
+        if (!plan.length) { commitSharedLayout([]); return; }
+        layer.sheet('Stable IDs needed', sh => {
+            sh.append(el('p', 'help', 'These placed entries need a stable Hero ID before sharing the layout:'));
+            const list = el('ul', '');
+            for (const p of plan) list.append(el('li', '', p.label));
+            sh.append(list, el('p', 'help', 'Assign them in the same save? Unplaced entries stay untouched.'));
+            const row = el('div', 'row actions');
+            row.append(btn('', 'Cancel', () => layer.close()), btn('commit', 'Assign IDs and save shared layout', () => { layer.close(); commitSharedLayout(plan); }));
+            sh.append(row);
+        });
+    }
+    function useSharedLayout() {
+        if (stale()) return layer.toast('The book changed elsewhere. Reopen the canvas and try again.');
+        const current = library.peek(book);
+        const info = readBookManifest(current);
+        if (info.status === 'invalid') return layer.toast(`Book manifest is invalid (${info.reason}).`);
+        if (info.layoutState === 'damaged') return layer.toast('The shared layout is damaged. Save a new shared layout or remove it first.');
+        if (info.layoutState !== 'valid' || !info.layout) return layer.toast('This book has no shared layout.');
+        const freshOpenings = catalogue(ctx().characters ?? []);
+        let result;
+        try { result = readGraph(current, freshOpenings, null, info.layout); }
+        catch (e) { return layer.toast(e.message || 'Could not use the shared layout.'); }
+        const layout = localLayoutOf(result.rules, result.cards);
+        const config = prefs();
+        history.touch(book);
+        config.v2 = layout;
+        savedLayout = layout;
+        saveSettings();
+        history.touch(book);
+        openings = freshOpenings;
+        rules = result.rules;
+        cards = result.cards;
+        memory.cards = result.cards;
+        taken = result.taken;
+        draw();
+        home();
+        changed();
+        layer.toast(result.diagnostics.length ? `Shared layout applied with a note: ${result.diagnostics[0]}` : 'Shared layout applied');
+    }
+    async function removeSharedLayout() {
+        if (stale()) return layer.toast('The book changed elsewhere. Reopen the canvas and try again.');
+        const current = library.peek(book);
+        const problem = manifestBlockReason(Object.values(current?.entries ?? {}));
+        if (problem) return layer.toast(`Book manifest is invalid (${problem}).`);
+        if (layoutState === 'absent') return layer.toast('This book has no shared layout.');
+        try {
+            const candidate = structuredClone(current);
+            patchManifest(candidate, { layout: null });
+            history.touch(book);
+            if (JSON.stringify(candidate) !== JSON.stringify(current)) {
+                const result = library.change(book, d => { Object.assign(d, candidate); return true; }, { quiet: true });
+                if (!result) throw Error('Book no longer loaded');
+                version = library.bookVersion(book);
+            }
+            layoutState = 'absent';
+            history.touch(book);
+            changed();
+        } catch (e) {
+            return layer.toast(e.message || 'Could not remove the shared layout.');
+        }
+        try { await library.flush(book); }
+        catch { return layer.toast('Removing the shared layout is waiting to be saved. It will retry.'); }
+        layer.toast('Shared layout removed');
     }
     function rememberInspector() {
         inspectorScroll = sheet.scrollTop;
@@ -543,9 +706,10 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         if (!state || !shaping) return;
         const { source, output, input } = shaping;
         const port = (title, id, type) => {
-            const side = pos(id).sides?.[type] ?? 'auto';
+            const pinned = pos(id).sides?.[type];
+            const side = socketEdges(rules[id]).includes(pinned) ? pinned : 'auto';
             return '<label>' + title + '<select data-side="' + type + '">' +
-                ['auto', ...sides].map(k => '<option value="' + k + '"' + (k === side ? ' selected' : '') + '>' +
+                ['auto', ...socketEdges(rules[id])].map(k => '<option value="' + k + '"' + (k === side ? ' selected' : '') + '>' +
                     (k === 'auto' ? 'Auto · ' + pos(id).ports[type] : upper(k)) + '</option>').join('') + '</select></label>';
         };
         const tools = $('.shape-tools');
@@ -668,7 +832,10 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             case 'find':
                 return place('id:' + v, null, true);
             case 'takeoff': return takeOff(inspectionBatch.includes(target) ? inspectionBatch : [target]);
-            case 'syntax': return syntaxSettings();
+            case 'syntax': return home(), syntaxSettings();
+            case 'sharedsave': home(); return saveSharedLayout();
+            case 'shareduse': home(); return useSharedLayout();
+            case 'sharedremove': home(); return removeSharedLayout();
             case 'source': return pickSource(v);
             case 'link': {
                 const ref = index ? { id: v, field: index, value: '' } :
@@ -1354,10 +1521,10 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const original = index < 0 ? {pack} : r.aliases[index];
         pack = original.pack;
         target = id;
-        show('alias', '↗ ' + esc(names[id]), '<small>Alias in ' + esc(names[pack]) + '</small>' + aliasControls +
+        show('alias', esc(names[id]), '<div class="alias-context"><span>↗ Alias in ' + esc(names[pack]) + '</span>' +
+            (index < 0 ? '' : button('original','View original' + ic('right','s'))) + '</div>' + aliasControls +
             (original.when ? '<small>This imported alias also has a saved condition.</small>' : '') +
-            '<div class="row actions">' + (index < 0 ? '' : button('removealias','Remove alias','danger') +
-                button('original','Original','sub')) + button('savealias',index < 0 ? 'Create alias' : 'Save alias','commit') + '</div>', 'pack', false);
+            '<div class="row actions">' + (index < 0 ? '' : button('removealias',ic('trash','s') + 'Remove','danger','Remove alias')) + button('savealias',index < 0 ? 'Create alias' : 'Save alias','commit') + '</div>', 'pack', false);
         editingAlias = {id, index, pack, point, read:aliasForm(sheet,r,original,index)};
         if (index >= 0) {
             const b = boxes(pack).find(a => a.id === id && a.index === index);
@@ -1400,11 +1567,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             card.setAttribute('aria-label', names[a.id] + ' alias in ' + names[pack]);
             card.innerHTML = '<b>↗ ' + esc(names[a.id]) + '</b><small>' + aliasName(a.id,a.alias) + '</small>';
             Object.assign(card.style,{left:a.x+'px',top:a.y+'px',width:CW+'px',height:CH+'px'});
-            card.onpointerdown = e => e.stopPropagation();
             card.onclick = e => {
-                e.stopPropagation();
-                if (armed === 'alias' && aliasSources.length) return aliasDestination(pack);
-                if (!armed && !shaping) editAlias(a.id,a.index,pack,null,false);
+                if (!e.detail && !armed && !shaping) editAlias(a.id,a.index,pack,null,false);
             };
             world.append(card);
             // Obstacles only. Including these in R would let lassos and link magnets
@@ -1461,7 +1625,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             const list = members(id);
             const frameKey = 'pack:' + id;
             canvas.view.R.set(frameKey, { key: frameKey, pack: id, x, y, w, h, pass: 'members',
-                members: [id, ...list].map(k => 'id:' + k) });
+                members: list.map(k => 'id:' + k) });
             const card = cardOf(id);
             const count = list.length + drawAliases(id);
             card.classList.add('pack-title');
@@ -1736,8 +1900,12 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         if (!e.isTrusted) return;
         if (e.button === 2) { e.stopImmediatePropagation(); return; }
         clearHold();
-        const card = e.target.closest('.card');
-        if (!card || !e.isPrimary || e.button || armed || !sheet.hidden) return;
+        const card = e.target.closest('.card,.alias-card');
+        if (!card || !e.isPrimary || e.button || armed || !sheet.hidden || explaining()) return;
+        if (card.dataset.alias && e.pointerType === 'mouse') {
+            startAliasMove(card,e.pointerId,e.clientX,e.clientY);
+            return;
+        }
         if (e.pointerType === 'mouse' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
             e.stopImmediatePropagation();
             const selected = new Set(canvas.picked());
@@ -1766,6 +1934,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const { card, ready, x, y } = hold;
         clearHold();
         if (!ready) return;
+        if (card.dataset.alias) return startAliasMove(card,e.pointerId,x,y);
         canvas.pause();
         canvas.resume();
         startMove(card, e.pointerId);
@@ -1783,6 +1952,72 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         }
         clearHold();
     }, true);
+    // Keep only an offset inside the pack. A move changes local layout, never
+    // the entry's alias order, pack reference or native World Info settings.
+    let aliasMove;
+    function startAliasMove(card, pointer, x, y) {
+        const pack = key(card.dataset.of);
+        const list = boxes(pack);
+        const box = list.find(a => a.id === card.dataset.alias && a.index === Number(card.dataset.index));
+        if (!box) return;
+        aliasMove = {
+            card, pointer, x, y, pack, box, frame:bounds(pack),
+            fixed:[...list.filter(a => a !== box), ...members(pack).map(k => cardBox(pos(k)))],
+        };
+    }
+    function aliasMovePoint(d, x, y) {
+        const {box,frame} = d;
+        const axis = (start, delta, min, max) => Math.max(min, Math.min(max, snap(start + delta / canvas.camera.scale)));
+        return {
+            x:axis(box.x, x-d.x, frame.x+24, frame.x+frame.w-CW-24),
+            y:axis(box.y, y-d.y, frame.y+84, frame.y+frame.h-CH-24),
+        };
+    }
+    function cancelAliasMove() {
+        if (!aliasMove) return;
+        const {card, paint} = aliasMove;
+        cancelAnimationFrame(paint);
+        card.style.removeProperty('transform');
+        card.classList.remove('lifted','blocked');
+        aliasMove = null;
+    }
+    vp.addEventListener('pointermove', e => {
+        const d = aliasMove;
+        if (d?.pointer !== e.pointerId) return;
+        if (!d.dragging && Math.hypot(e.clientX-d.x,e.clientY-d.y) <= 7) return;
+        e.stopImmediatePropagation();
+        if (!d.dragging) {
+            d.dragging = true;
+            canvas.pause();
+            canvas.resume();
+            d.card.classList.add('lifted');
+        }
+        d.point = aliasMovePoint(d,e.clientX,e.clientY);
+        d.paint ??= requestAnimationFrame(() => {
+            d.paint = null;
+            const {x,y} = d.point;
+            d.card.style.transform = 'translate(' + (x-d.box.x) + 'px,' + (y-d.box.y) + 'px)';
+            d.card.classList.toggle('blocked', d.fixed.some(r => overlaps(cardBox(d.point),r)));
+        });
+    },true);
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) vp.addEventListener(type, e => {
+        const d = aliasMove;
+        if (d?.pointer !== e.pointerId) return;
+        cancelAliasMove();
+        if (!d.dragging) return;
+        e.stopImmediatePropagation();
+        if (type !== 'pointerup') return;
+        const p = aliasMovePoint(d,e.clientX,e.clientY);
+        const {frame,box} = d;
+        const spot = nearby(p, q => q.x >= frame.x+24 && q.x+CW <= frame.x+frame.w-24 &&
+            q.y >= frame.y+84 && q.y+CH <= frame.y+frame.h-24 &&
+            !d.fixed.some(r => overlaps(cardBox(q),r)), 5);
+        if (!spot) return layer.toast('Drop on free space inside the pack.');
+        if (spot.x === box.x && spot.y === box.y) return;
+        const old = structuredClone(memory.cards);
+        pos(d.pack).aliasSlots[box.slot] = {x:spot.x-frame.x, y:spot.y-frame.y};
+        save(rules,old);
+    },true);
     vp.addEventListener('contextmenu', e => {
         e.preventDefault();
         const card = e.target.closest('.card');
@@ -1875,7 +2110,11 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const group = ids.filter(k => eligible(k) && inside(pos(k), zone(area)));
         newPack({ x: area.x + 24, y: area.y }, null, group, area);
     }, true);
-    window.addEventListener('blur', clearHold);
+    function cancelPress() {
+        clearHold();
+        cancelAliasMove();
+    }
+    window.addEventListener('blur', cancelPress);
 
     function resolve(k) {
         if (k.startsWith('uid:')) return byUid.get(k.slice(4));
@@ -1935,7 +2174,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         return true;
     }
     return {
-        canvas, book, stale, refreshTitles, directory, create, place, placeMany, packSelection, shortcut, resolve,
+        canvas, book, stale, refreshTitles, directory, settings: syntaxSettings,
+        saveSharedLayout, useSharedLayout, removeSharedLayout, layoutState: () => layoutState,
+        create, place, placeMany, packSelection, shortcut, resolve,
         has: k => !!pos(resolve(k)),
         aliasPack: id => names[id],
         openAlias(k,index) { editAlias(resolve(k),index); },
@@ -1948,7 +2189,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         },
         pause(hidden) {
             main.toggleAttribute('data-paused', hidden);
-            if (hidden) { clearHold(); cancelAnimationFrame(frame); canvas.pause(); }
+            if (hidden) { cancelPress(); cancelAnimationFrame(frame); canvas.pause(); }
             else canvas.resume();
         },
         dispose() {
@@ -1957,9 +2198,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             reposition.disconnect();
             cancelAnimationFrame(sizing?.paint);
             cancelAnimationFrame(movingCard?.paint);
-            clearHold();
+            cancelPress();
             cancelAnimationFrame(frame);
-            window.removeEventListener('blur', clearHold);
+            window.removeEventListener('blur', cancelPress);
             disposePieceBar(B);
             canvas.dispose();
         },

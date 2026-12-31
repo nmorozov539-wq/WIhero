@@ -18,7 +18,10 @@ test('source edits update only the receiving gate, mirror card metadata and pres
     next.search.when[0][0] = { id:'begin', state:'closed' };
     const edited = stageGraph(data,rules,next);
     const expected = structuredClone(data);
-    for (const entries of [expected.entries,expected.originalData.entries]) entries[2].extensions.wihero.logic.when[0] = {id:'begin',state:'closed'};
+    for (const entries of [expected.entries,expected.originalData.entries]) {
+        entries[2].extensions.wihero.logic.when[0] = {id:'begin',state:'closed'};
+        entries[0].extensions.wihero.logic.manifest.version = 1;
+    }
     assert.deepEqual(edited,expected);
     const after = structuredClone(next);
     after.opening1.opening = catalogue([{name:'Riv',avatar:'R.png',first_mes:'Hi'}])[0];

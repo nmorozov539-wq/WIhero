@@ -48,7 +48,7 @@ export function touchInput(C, I) {
         /** Empty canvas, a line, a card's body: one finger pans; held still for 520ms it is a long press. */
         empty(e) {
             I.mode = 'pan';
-            if (!d.holdEmpty || C.OV || e.target.closest?.('.card, [data-port], [data-pack], [data-flip], [data-open], [data-row]')) return;
+            if (!d.holdEmpty || C.OV || e.target.closest?.('.card, .alias-card, [data-port], [data-pack], [data-flip], [data-open], [data-row]')) return;
             const at = { x: e.clientX, y: e.clientY };
             I.holdTimer = setTimeout(() => {
                 if (I.moved || I.mode !== 'pan' || I.pts.size !== 1) return;
