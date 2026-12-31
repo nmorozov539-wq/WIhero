@@ -19,7 +19,8 @@ import { ic } from '../icons.js';
 import { buildModel } from '../../engine/model.js';
 
 const pieces = ['opens', 'closes', 'pack', 'moment', 'tracker'].map(k => BAR.find(p => p.k === k));
-pieces.splice(3,0,{ k:'alias', label:'Alias', c:'pack' });
+pieces.splice(3,0,{ k:'alias', label:'Alias', c:'pack' }, { k:'pool', label:'Pool', c:'pack' });
+const zonePiece = k => k === 'pack' || k === 'pool';
 
 
 export function mountGraph(root, { book, library, history, prefs, template, saveSettings, ctx, active, greetingFp, layer, changed, undo, noteTab, greetings, drawerSelection, explaining, wheel }) {
@@ -134,7 +135,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
                 aliasDestination(rules[id]?.pack ? id : point && packAt(point));
                 return true;
             }
-            if (armed === 'pack' && point) { newPack(point, hit?.card && key(hit.card)); return true; }
+            if (zonePiece(armed) && point) { newPack(point, hit?.card && key(hit.card)); return true; }
             if (armed) {
                 const id = hit?.card ? key(hit.card) : point && packAt(point);
                 if (id) chooseCard(id);
@@ -339,11 +340,11 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             let flat = 0;
             const list = rows(r[kind]);
             if (!list.length) return '';
-            return '<div class="sec" style="--c:' + tones[kind] + '"><div class="sechead">' + modes[kind] + '</div>' +
+            return '<div class="sec" style="--c:' + tones[kind] + '"><div class="sechead">' + (r.pool && kind === 'when' ? 'Draw when' : modes[kind]) + '</div>' +
                 list.map((group, ri) => {
                     const conditions = group.map((ref, i) => button('gate/' + kind + '/' + flat++,
                         '<span>' + (i ? '<em>and</em> ' : '') + esc(describe(ref)) + '</span>' + ic('right', 's'), 'cond')).join('');
-                    const memory = kind === 'when' ? button('gatemode/' + ri,
+                    const memory = kind === 'when' && !r.pool ? button('gatemode/' + ri,
                         group[0].live ? 'While true' : 'Once met', 'gmode') : '';
                     return (ri ? '<div class="alternative">or</div>' : '') +
                         '<div class="gate"><div>' + conditions + '</div>' + memory + '</div>';
@@ -377,15 +378,22 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             sheet.scrollTop = inspectorScroll;
             return;
         }
-        const activation = r.moment ? 'Moment · ' + speakers[r.by ?? 'any'] : r.pack ? 'Pack' : r.entry.constant ? 'Permanent' : STRATEGY_NAME[strategyOf(r.entry)] + ' · ' + (r.entry.keys.join(', ') || 'None');
+        const activation = r.moment ? 'Moment · ' + speakers[r.by ?? 'any'] : r.pool ? 'Pool' : r.pack ? 'Pack' : r.entry.constant ? 'Permanent' : STRATEGY_NAME[strategyOf(r.entry)] + ' · ' + (r.entry.keys.join(', ') || 'None');
         const summary = r.pack || r.moment ? '' : [r.entry.sticky && 'Sticky ' + r.entry.sticky, r.entry.cooldown && 'Cooldown ' + r.entry.cooldown,
             r.entry.delay && 'Delay ' + r.entry.delay, r.delay && delayLabel(r.delay)].filter(Boolean).join(' · ');
         show('inspect', esc(names[id]), '<div class="activation"><small>' + esc(activation) + '</small><span>Enabled</span></div>' +
             (r.moment ? '<div class="sec"><div class="sechead">Phrases</div><div class="phrases">' +
                 r.entry.keys.map(k => '<span>' + esc(k) + '</span>').join('') + '</div></div>' : '') +
-            owned + '<div class="row sources">' + button('source/when', '+ Opens when') + button('source/until', '+ Closes when') + '</div>' +
-            membership(id) + aliasSection(id) + affects + (r.pack || r.moment ? button('timer', 'Delay · ' + (r.delay ? delayLabel(r.delay) : 'None'), 'cond params') : button('params', '<span>Parameters</span><small>' + esc(summary || 'Sticky, delay…') + '</small>' +
+            owned + '<div class="row sources">' + button('source/when', r.pool ? '+ Draw when' : '+ Opens when') + button('source/until', '+ Closes when') + '</div>' +
+            (r.pool ? '<div class="setting pool-switch">Allow simultaneous episodes</div>' : '') +
+            membership(id) + aliasSection(id) + affects + (r.pool ? '' : r.pack || r.moment ? button('timer', 'Delay · ' + (r.delay ? delayLabel(r.delay) : 'None'), 'cond params') : button('params', '<span>Parameters</span><small>' + esc(summary || 'Sticky, delay…') + '</small>' +
             ic('right', 's'), 'cond params')) + removeCard, r.pack ? 'pack' : 'when', false);
+        if (r.pool) sheet.querySelector('.pool-switch').append(swEl(!!r.simultaneous, on => {
+            const next = structuredClone(rules);
+            next[id].simultaneous = on;
+            returnTo = id;
+            save(next);
+        }, 'Allow simultaneous episodes'));
         sheet.querySelector('.activation').append(swEl(!r.off, on => {
             rememberInspector();
             const next = structuredClone(rules);
@@ -747,10 +755,10 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             choices('op', field.numeric ? { '=': '=', '!=': '≠', '>=': '≥', '<=': '≤', '>': '>', '<': '<' } : { '=': '=', '!=': '≠' }, draft.op ?? '=') +
             '<input id="value" aria-label="Comparison value" placeholder="' + (field.numeric ? 'Type a number, e.g. 60' : 'Type a value, e.g. detour') + '" value="' + esc(draft.value) + '"></div>' :
             '<div class="setting">' + esc(names[draft.id]) + choices('state', options, draft.state) + '</div>';
-        const behavior = mode === 'when' && goes < 0 ? '<div class="setting">Opens' +
+        const behavior = mode === 'when' && !rules[target].pool && goes < 0 ? '<div class="setting">Opens' +
             choices('memory', { once: 'Once met', live: 'While true' }, live ? 'live' : 'once') + '</div>' : '';
         const scroll = page === 'condition' ? sheet.scrollTop : 0;
-        show('condition', esc(names[target]) + ' · ' + modes[mode].toLowerCase(),
+        show('condition', esc(names[target]) + ' · ' + (rules[target].pool && mode === 'when' ? 'draw when' : modes[mode].toLowerCase()),
             detail + join + behavior + '<div class="notice" role="alert"></div><div class="row actions">' +
             (!adding ? button('remove', ic('trash'), 'danger', 'Remove condition') + button('shape', 'Shape link', 'sub') : '') +
             button('apply', ic('check') + (adding ? 'Add condition' : 'Save condition'), 'commit') + '</div>', mode, !!returnTo);
@@ -804,6 +812,25 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         if (page === 'inspect') rememberInspector();
         const next = ['packname','saveparams','gatemode','remove','apply','time'].includes(cmd) ? structuredClone(rules) : null;
         switch (cmd) {
+            case 'deletepool':
+                return show('deletepool', 'Delete ' + esc(names[target]) + '?',
+                    '<p class="note">Entries and packs will be free to activate on their own. Their originals stay in the book. Aliases in this pool will be removed.</p>' +
+                    button('confirmdeletepool', 'Delete pool', 'commit'), 'pack');
+            case 'confirmdeletepool': return deletePool(target);
+            case 'poolpacks': {
+                const list = packs().filter(id => !rules[id].pool && !controller(rules[id]));
+                show('members','Add pack alias', '<input id="pool-filter" placeholder="Find a pack" aria-label="Find a pack">' +
+                    (list.map(id => row('poolpack/' + id,'tag',esc(names[id]))).join('') || '<small>No available packs on the canvas.</small>'),'pack');
+                $('#pool-filter').oninput = e => {
+                    for (const b of sheet.querySelectorAll('[data-action^="poolpack/"]')) b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase());
+                };
+                return;
+            }
+            case 'poolpack': {
+                const updated = structuredClone(rules);
+                updated[v].aliases = [{pack:target}];
+                return commitAliases(updated,target);
+            }
             case 'home': return home();
             case 'alias': return editAlias(v,Number(m));
             case 'addalias': home(); armed = 'alias'; bar(); return chooseAliasSources([v]);
@@ -1062,9 +1089,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         condition();
     }
     function arm(piece, dragging = false) {
-        if (piece === 'pack' && !dragging) {
+        if (zonePiece(piece) && !dragging) {
             const keys = drawerSelection() ?? canvas.picked();
-            if (keys.length) return packSelection(keys);
+            if (keys.length) return packSelection(keys, piece === 'pool');
         }
         home();
         armed = piece;
@@ -1074,7 +1101,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             return chooseAliasSources(keys.map(resolve));
         }
         if (eventPiece(piece)) return banner('Tap empty space or a card to connect the ' + piece + '.');
-        banner(piece === 'pack' ? 'Tap to place a pack or drag a box around entries.' : piece === 'tracker' ? 'Choose an entry to open in Trackers mode.' : 'Choose a source, then a state or tracker.');
+        banner(piece === 'pool' ? 'Tap to place a pool or draw around entries. Use Alias to add a pack.' : piece === 'pack' ? 'Tap to place a pack or drag a box around entries.' : piece === 'tracker' ? 'Choose an entry to open in Trackers mode.' : 'Choose a source, then a state or tracker.');
     }
     bar();
     const strip = $('.pchips');
@@ -1176,7 +1203,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         } else if (eventPiece(d.piece)) {
             const point = canvas.pointAt(e.clientX, e.clientY);
             startEvent(d.piece, point, d.id ?? (point && packAt(point)));
-        } else if (d.piece === 'pack') newPack(canvas.pointAt(e.clientX, e.clientY), d.id);
+        } else if (zonePiece(d.piece)) newPack(canvas.pointAt(e.clientX, e.clientY), d.id);
         else if (d.row) selectRow(d.row);
         else if (d.id) chooseCard(d.id);
         else home();
@@ -1481,38 +1508,44 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     // Aliases are pack-local views of a placed original, never graph nodes.
     let aliasSources = [], aliasDrag, editingAlias;
     const boxes = pack => aliasBoxes(rules, pack, pos, bounds(pack));
-    const aliasName = (id, a) => STRATEGY_NAME[aliasStrategy(rules[id], a)] + ' · ' + (a.priority ?? 100);
+    const controller = r => r.pack && r.aliases?.find(a => rules[a.pack]?.pool)?.pack;
+    const aliasName = (id, a) => rules[id].pack ? 'Pack · ' + members(id).length + ' entries' : STRATEGY_NAME[aliasStrategy(rules[id], a)] + ' · ' + (a.priority ?? 100);
     function aliasSection(id) {
         const r = rules[id];
         const list = r.pack ? packAliases(rules,id) : (r.aliases ?? []).map((alias,index) => ({id,alias,index}));
-        if (!ordinary(id) && !list.length) return '';
-        return '<div class="sec"><div class="sechead">Aliases · ' + list.length + '</div>' +
+        const owner = controller(r);
+        const link = owner ? button('find/' + owner, ic('pool') + 'Controlled by ' + esc(names[owner]), 'cond pool-owner') : '';
+        if (!ordinary(id) && !list.length) return link;
+        return link + '<div class="sec"><div class="sechead">Aliases · ' + list.length + '</div>' +
             list.map(({id:k,alias,index}) => button('alias/' + k + '/' + index,
                 '<span>↗ ' + esc(names[r.pack ? k : alias.pack]) + '</span><small>' + aliasName(k,alias) + '</small>', 'cond')).join('') +
             (r.pack ? '' : button('addalias/' + id, '+ Add alias', 'add-member')) + '</div>';
     }
     function chooseAliasSources(group) {
         if (!packs().length) { home(); return layer.toast('Place a pack first.'); }
-        if (group.some(id => !id || !pos(id) || !ordinary(id))) {
+        if (group.some(id => !id || !pos(id) || !(ordinary(id) || (rules[id].pack && !rules[id].pool)))) {
             home();
-            return layer.toast('Choose only original entries already on the canvas.');
+            return layer.toast('Choose an entry or a pack on the canvas.');
         }
         aliasSources = group;
         canvas.setPicked(new Set(group.map(k => 'id:' + k)), true);
-        banner(group.length ? 'Tap a pack for ' + (group.length > 1 ? group.length + ' aliases' : names[group[0]]) + '.' :
-            'Tap an original, then a pack. Or drag the original into a pack.');
+        banner(group.some(k => rules[k].pack) ? 'Tap a pool to add the pack.' : group.length ? 'Tap a pack or pool for ' + (group.length > 1 ? group.length + ' aliases' : names[group[0]]) + '.' :
+            'Drag an entry into a pack or pool, or a pack into a pool.');
     }
     function aliasDestination(pack, point) {
         if (!pack || !rules[pack]?.pack) return banner('Choose a pack for the alias.');
         const group = aliasSources;
+        if (group.some(k => rules[k].pack) && !rules[pack].pool) return banner('Pack aliases go in pools.');
+        if (group.some(k => controller(rules[k]) && controller(rules[k]) !== pack)) return banner('Remove the existing pool alias first.');
+        if (rules[pack].pool && group.some(k => rules[k].parent === pack)) return banner('That entry already belongs to this pool.');
         const duplicate = group.find(k => rules[k].aliases?.some(a => a.pack === pack));
         if (duplicate) {
             if (group.length === 1) return editAlias(duplicate, rules[duplicate].aliases.findIndex(a => a.pack === pack));
             return banner(names[duplicate] + ' already has an alias in this pack. Choose another pack.');
         }
-        if (group.length === 1) return editAlias(group[0], -1, pack, point);
+        if (group.length === 1 && !rules[group[0]].pack) return editAlias(group[0], -1, pack, point);
         const next = structuredClone(rules);
-        for (const id of group) (next[id].aliases ??= []).push({ pack, priority:100 });
+        for (const id of group) (next[id].aliases ??= []).push(rules[id].pack ? {pack} : {pack, priority:100});
         commitAliases(next, pack, point);
     }
     function editAlias(id, index, pack, point, center = true) {
@@ -1520,6 +1553,13 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const r = rules[id];
         const original = index < 0 ? {pack} : r.aliases[index];
         pack = original.pack;
+        if (r.pack) {
+            editingAlias = {id,index,pack};
+            show('alias', esc(names[id]), '<p class="note">Controlled by ' + esc(names[pack]) +
+                '. Its opening conditions determine when it can be drawn.</p><div class="row actions">' +
+                button('removealias','Remove alias','danger') + button('original','Go to pack','commit') + '</div>', 'pack', false);
+            return;
+        }
         target = id;
         show('alias', esc(names[id]), '<div class="alias-context"><span>↗ Alias in ' + esc(names[pack]) + '</span>' +
             (index < 0 ? '' : button('original','View original' + ic('right','s'))) + '</div>' + aliasControls +
@@ -1563,7 +1603,8 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             card.dataset.alias = a.id;
             card.dataset.index = a.index;
             card.dataset.of = 'id:' + pack;
-            card.dataset.strategy = aliasStrategy(rules[a.id],a.alias);
+            if (rules[a.id].pack) card.classList.add('pack-ref');
+            else card.dataset.strategy = aliasStrategy(rules[a.id],a.alias);
             card.setAttribute('aria-label', names[a.id] + ' alias in ' + names[pack]);
             card.innerHTML = '<b>↗ ' + esc(names[a.id]) + '</b><small>' + aliasName(a.id,a.alias) + '</small>';
             Object.assign(card.style,{left:a.x+'px',top:a.y+'px',width:CW+'px',height:CH+'px'});
@@ -1583,7 +1624,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const card = e.target.closest('.card');
         if (!card) return;
         const id = key(card.dataset.id);
-        if (!ordinary(id) || (aliasSources.length && !aliasSources.includes(id))) return;
+        if (!(ordinary(id) || (rules[id].pack && !rules[id].pool)) || (aliasSources.length && !aliasSources.includes(id))) return;
         e.stopImmediatePropagation();
         vp.setPointerCapture(e.pointerId);
         aliasDrag = {id, pointer:e.pointerId, x:e.clientX, y:e.clientY};
@@ -1629,13 +1670,17 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             const card = cardOf(id);
             const count = list.length + drawAliases(id);
             card.classList.add('pack-title');
-            card.querySelector('.k').textContent = count + (count === 1 ? ' entry' : ' entries');
+            const owner = controller(rules[id]);
+            card.classList.toggle('pool-title', !!rules[id].pool);
+            card.classList.toggle('pool-controlled', !!owner);
+            card.querySelector('.k').textContent = owner ? '↗ ' + names[owner] : rules[id].pool ?
+                count + (count === 1 ? ' candidate' : ' candidates') : count + (count === 1 ? ' entry' : ' entries');
             const body = document.createElement('div');
             body.dataset.body = id;
             body.dataset.of = 'id:' + id;
-            body.className = 'pack-body';
+            body.className = 'pack-body' + (rules[id].pool ? ' pool-body' : '');
             Object.assign(body.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-            if (!count) body.textContent = 'Drop entries here';
+            if (!count) body.textContent = rules[id].pool ? 'Drop entries or aliases' : 'Drop entries here';
             const grip = document.createElement('span');
             grip.className = 'pack-size';
             grip.title = 'Resize ' + names[id];
@@ -1647,42 +1692,73 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const { pack, parent } = rules[id];
         if (!pack) return parent ? '<div class="sec pack-members">' +
             button('inspect/' + parent, ic('tag') + '<span>' + esc(names[parent]) + '</span>' + ic('right', 's'), 'cond') +
-            button('leave', 'Leave pack', 'leave') + '</div>' : '';
+            button('leave', rules[parent].pool ? 'Leave pool' : 'Leave pack', 'leave') + '</div>' : '';
         const list = members(id);
         return '<div class="sec pack-members"><div class="sechead">Members · ' + list.length + '</div>' +
             list.map(k => button('inspect/' + k, '<span>' + esc(names[k]) + '</span>' +
                 (rules[k].off ? '<small>Off</small>' : '') + ic('right', 's'), 'cond')).join('') +
             button('members', ic('plus') + 'Add entry', 'add-member') +
-            '<small>Members wait with the pack and close when it closes. Each keeps its own gates and switch.</small></div>';
+            (rules[id].pool ? button('poolpacks', ic('plus') + 'Add pack alias', 'add-member') +
+                button('deletepool', 'Delete pool', 'leave') +
+                '<small>Draw once per signal. Each candidate can be drawn once per chat branch.</small>' :
+                '<small>Members wait with the pack and close when it closes. Each keeps its own gates and switch.</small>') + '</div>';
+    }
+    function deletePool(id) {
+        if (!rules[id]?.pool) return;
+        const uid = rules[id].uid;
+        const next = structuredClone(rules);
+        delete next[id];
+        for (const r of Object.values(next)) {
+            const gates = [r.when, r.until, ...(r.aliases ?? []).map(a => a.when), ...(r.masks ?? []).map(m => m.when)];
+            if (gates.some(g => refs(g).some(ref => ref.id === id))) {
+                return layer.toast('Disconnect links from this pool before deleting it.');
+            }
+            if (r.parent === id) delete r.parent;
+            if (r.aliases?.some(a => a.pack === id)) {
+                r.aliases = r.aliases.filter(a => a.pack !== id);
+                if (!r.aliases.length) delete r.aliases;
+            }
+        }
+        const cards = structuredClone(memory.cards);
+        delete memory.cards['id:' + id];
+        returnTo = null;
+        save(next, cards, draft => {
+            delete draft.entries[uid];
+            const original = draft.originalData?.entries;
+            const i = original?.findIndex(row => (row.uid ?? row.id) == uid);
+            if (i >= 0) original.splice(i, 1);
+        });
     }
     function pickMember() {
-        const list = Object.keys(rules).filter(k => eligible(k) && rules[k].parent !== target);
+        const list = Object.keys(rules).filter(k => eligible(k) && (!rules[target].pool || !rules[k].moment) && rules[k].parent !== target);
         show('members', 'Add to ' + esc(names[target]), list.map(k => button('join/' + k,
             '<span>' + esc(names[k]) + (rules[k].parent ? '<small>Move from ' + esc(names[rules[k].parent]) + '</small>' : '') +
             '</span>' + ic('plus'), 'cond')).join('') || '<small>All entries belong to this pack.</small>', 'pack');
     }
     let pendingPack;
     const eligible = id => ordinary(id) || rules[id].moment;
-    function packSelection(keys) {
+    function packSelection(keys, pool = false) {
         const batch = keys.map(resolve).filter(id => id && eligible(id));
         if (!batch.length) return layer.toast('Select entries or Moments.');
-        newPack(viewCenter(), null, batch);
+        newPack(viewCenter(), null, batch, null, pool);
     }
-    function newPack(point, member, batch, area) {
+    function newPack(point, member, batch, area, pool = armed === 'pool') {
         if (!point) return;
         if (member && !eligible(member)) return banner('Choose an entry, a Moment or empty space.');
         home();
         const picked = (batch ? [] : drawerSelection() ?? canvas.picked()).map(resolve).filter(Boolean);
         const group = batch ?? (member && !picked.includes(member) ? [member] : picked.filter(eligible));
-        pendingPack = { point, group, area };
+        if (pool && group.some(k => rules[k].moment)) return banner('Use a Moment as a draw trigger, not a candidate.');
+        pendingPack = { point, group, area, pool };
         namePack();
     }
     function namePack(id) {
         const group = id ? [] : pendingPack.group;
-        show('name', id ? 'Rename pack' : 'New pack', '<label>Pack name<input id="pack-name" maxlength="48" placeholder="Name"></label>' +
+        const type = (id ? rules[id].pool : pendingPack.pool) ? 'pool' : 'pack';
+        show('name', (id ? 'Rename ' : 'New ') + type, '<label>' + upper(type) + ' name<input id="pack-name" maxlength="48" placeholder="Name"></label>' +
             (group.length ? '<small>Include ' + esc(group.map(k => names[k]).join(', ')) + '</small>' : '') +
             '<div class="notice" role="alert"></div><div class="row actions">' +
-            button('packname', id ? 'Save name' : 'Create pack', 'commit') + '</div>', 'pack', !!id);
+            button('packname', id ? 'Save name' : 'Create ' + type, 'commit') + '</div>', 'pack', !!id);
         const input = $('#pack-name');
         input.value = id ? names[id] : '';
         input.onkeydown = e => { if (e.key === 'Enter') sheet.querySelector('.commit').click(); };
@@ -1699,7 +1775,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
             returnTo = target;
             return save(next);
         }
-        const { point, group, area } = pendingPack;
+        const { point, group, area, pool } = pendingPack;
         const placed = group.filter(k => pos(k));
         const start = placed.length ? wrap(placed.map(k => cardBox(pos(k)))) :
             { x: point.x - 24, y: point.y, w: 216, h: 144 };
@@ -1712,9 +1788,9 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const spot = nearby(frame, p => !blockedFrame(p, null, group));
         if (!spot) return warn('Make room around the selected entries.');
         const cards = structuredClone(memory.cards);
-        const id = freshId(taken, 'pack');
+        const id = freshId(taken, pool ? 'pool' : 'pack');
         memory.cards['id:' + id] = placedCard({ x: spot.x + titleInset(frame.w), y: spot.y });
-        next[id] = { pack: true, label: name, frame: { name, w: frame.w, h: frame.h } };
+        next[id] = { pack: true, ...(pool ? {pool:true} : {}), label: name, frame: { name, w: frame.w, h: frame.h } };
         for (const [k,p] of positions) {
             memory.cards['id:' + k] = placedCard(shift(p, spot.x - frame.x, spot.y - frame.y), k);
             next[k].parent = id;
@@ -2081,7 +2157,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
     // While Pack is armed, a drag defines the body. A tap still places a pack.
     let drawing;
     vp.addEventListener('pointerdown', e => {
-        if (armed !== 'pack' || !e.isPrimary || e.button || e.target.closest('.canvas-tools,.histbtns,.card')) return;
+        if (!zonePiece(armed) || !e.isPrimary || e.button || e.target.closest('.canvas-tools,.histbtns,.card')) return;
         e.stopImmediatePropagation();
         vp.setPointerCapture(e.pointerId);
         const box = document.createElement('div');
@@ -2105,7 +2181,7 @@ export function mountGraph(root, { book, library, history, prefs, template, save
         const { start, box, area } = drawing;
         drawing = null;
         box.remove();
-        if (type !== 'pointerup' || armed !== 'pack') return;
+        if (type !== 'pointerup' || !zonePiece(armed)) return;
         if (!area) return newPack(start);
         const group = ids.filter(k => eligible(k) && inside(pos(k), zone(area)));
         newPack({ x: area.x + 24, y: area.y }, null, group, area);

@@ -270,7 +270,7 @@ export function stageGraph(data, before, next, template, all = false) {
         syncNative(draft, e, patch, created);
         const logic = { ...config?.logic };
         if (functional && (created || prev.off !== r.off)) logic.enabled = !r.off;
-        for (const k of ['parent', 'moment', 'pack', 'by', 'delay', 'fields', 'text', 'aliases']) {
+        for (const k of ['parent', 'moment', 'pack', 'pool', 'simultaneous', 'by', 'delay', 'fields', 'text', 'aliases']) {
             if (same(prev?.[k], r[k])) continue;
             if (r[k] === undefined) delete logic[k];
             else logic[k] = r[k];

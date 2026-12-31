@@ -781,3 +781,21 @@ test('manifest diagnostics and same-length syntax edits refresh the cached model
     syntax.line = '[{label}= {value}]';
     assert.equal((await refresh()).writers.get('Book').syntax.line, syntax.line);
 });
+
+test('manual pool draw survives swipe, requests a keywordless entry once and respects native rejection', async () => {
+    const st = new FakeST([
+        e(0,'pool',{id:'pool',logic:{pack:true,pool:true}},{disable:true}),
+        e(1,'letter',{id:'letter',logic:{parent:'pool'}},{key:[],content:'Sealed letter'}),
+    ]);
+    await st.hooks.loadModel();
+    assert.equal(await st.hooks.requestDraw('Book/pool'),true);
+    assert.deepEqual(await st.send('quiet'),[1]);
+    assert.deepEqual(await st.send('','other','swipe'),[1]);
+    assert.deepEqual(await st.send('quiet'),[]);
+    assert.equal(await st.hooks.requestDraw('Book/pool'),false);
+    st.chat.splice(1);
+    st.reject.add('Book.1');
+    assert.deepEqual(await st.send('quiet'),[]);
+    assert.equal(st.hooks.poolInfo()[0].remaining,1);
+    assert.match(st.hooks.poolInfo()[0].last.reason,/not sent/i);
+});

@@ -261,7 +261,7 @@ function followEditor(open) {
 let askedBook = null;
 let askedTimer = null;
 
-bubble = createBubble({ ctx, settings, saveSettings: saveSettingsDebounced, gap: () => (hooks.active() ? hooks.gap() : null), onFixGap: fixGap, slotOf: key => hooks.model.slots?.get(key) });
+bubble = createBubble({ ctx, settings, pools:hooks.poolInfo, trackers:hooks.fieldInfo, draw:hooks.requestDraw, saveSettings: saveSettingsDebounced, gap: () => (hooks.active() ? hooks.gap() : null), onFixGap: fixGap, slotOf: key => hooks.model.slots?.get(key) });
 stVersion().then(v => health.setVersion(v));
 if (!health.ok) showHealth(health);
 

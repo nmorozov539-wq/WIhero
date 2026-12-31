@@ -337,7 +337,7 @@ export function createHeroPanel(A) {
                             if (H.psel) markSelection(r, e);
                         }
                         const nm = el('span', 'nm');
-                        nm.append(el('b', '', titleOf(e)), el('small', '', rawConfig(e)?.logic?.pack ? 'Pack' : (e.key ?? []).map(k => `“${k}”`).join(' · ') || 'no phrases yet'));
+                        nm.append(el('b', '', titleOf(e)), el('small', '', rawConfig(e)?.logic?.pool ? 'Pool' : rawConfig(e)?.logic?.pack ? 'Pack' : (e.key ?? []).map(k => `“${k}”`).join(' · ') || 'no phrases yet'));
                         r.append(nm);
                         if (canvas()?.view?.m?.byId(key)?.problem) r.append(el('span', 'pbang', '!'));
                         const placed = on.has(key);

@@ -1,3 +1,4 @@
+import { drawPool, poolViews } from './engine/logic.js';
 import { scanEntry } from './engine/aliases.js';
 import { displayValue, fieldValue, listeners } from './engine/fields.js';
 // The ST side of one turn (BUILD_SPEC 6): reads ST's events, calls the engine, applies its decisions to ST's
@@ -385,6 +386,50 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
         return true;
     }
 
+    function poolInfo() {
+        if (!active() || !model.pools?.length) return [];
+        const chat = ctx().chat ?? [];
+        return poolViews(model,stateForScan(chat,model,stateOptions(chat)));
+    }
+
+    function fieldInfo() {
+        if (!active() || !model.writers.size) return [];
+        const chat = ctx().chat ?? [];
+        const state = stateForScan(chat,model,stateOptions(chat));
+        return [...model.writers.values()].flatMap(t => t.slots.map(f => ({
+            book:t.book, label:f.label, value:displayValue(fieldValue(state,f)),
+            status:state.logic[f.entryKey].status,
+        })));
+    }
+
+    let drawing = false;
+    async function requestDraw(key) {
+        const c = ctx(), chat = c.chat;
+        if (!active() || pending || drawing || !chat?.length || gap()) return false;
+        const state = stateForScan(chat, model, stateOptions(chat));
+        if (!drawPool(state,model,key,chat)) return false;
+        const message = chat.at(-1);
+        const previous = message.extra?.[FIELD];
+        const snapshot = baseState(chat,model,stateOptions(chat)).state;
+        Object.assign(snapshot,{at:chat.length-1,logic:state.logic,opening:state.opening,fieldEvents:previous?.fieldEvents ?? state.fieldEvents});
+        for (const n of model.logic) if (state.closed[n.key]) snapshot.closed[n.key] = state.closed[n.key];
+        drawing = true;
+        writeSnapshot(message,snapshot);
+        try {
+            await c.saveChat();
+            return true;
+        } catch (error) {
+            if (message.extra?.[FIELD] === snapshot) {
+                if (previous) writeSnapshot(message,previous);
+                else dropSnapshot(message);
+            }
+            throw error;
+        } finally {
+            drawing = false;
+            onChange();
+        }
+    }
+
     const reopenEntry = key => model.nodes.get(key)?.logic !== undefined ? Promise.resolve(false) : editState((state, now) => reopen(state, key, now));
     const pickEntryMask = (key, name) => model.nodes.get(key)?.logic !== undefined ? Promise.resolve(false) : editState(state => pickMask(state, key, name));
     /** Sets a tracker's value by hand, or clears it (no text), from the latest message on (TRACKERS 2.3). */
@@ -505,7 +550,7 @@ export function createHooks({ ctx, st, settings, onChange = () => {}, health = n
 
     return {
         onGenerationStarted, onAfterCommands, onEntriesLoaded, onScanDone, onWorldInfoActivated, onMessageReceived, dropPending,
-        reopenEntry, pickEntryMask, setSlotValue, values, onMessageEdited, stripPrompt, findNode, view, loadModel, gap, fixGap, active,
+        poolInfo, fieldInfo, requestDraw, reopenEntry, pickEntryMask, setSlotValue, values, onMessageEdited, stripPrompt, findNode, view, loadModel, gap, fixGap, active,
         gapProblem: () => gapProblem,
         get model() { return model; },
         get pending() { return pending; },

@@ -52,7 +52,7 @@ export function wroteLines(chat, slotOf) {
 /**
  * @param {object} deps { ctx, settings, saveSettings, gap: () => gap | null, onFixGap: (how) => Promise, slotOf }
  */
-export function createBubble({ ctx, settings, saveSettings = () => {}, gap, onFixGap, slotOf = () => undefined }) {
+export function createBubble({ ctx, settings, saveSettings = () => {}, gap, onFixGap, pools = () => [], trackers = () => [], draw, slotOf = () => undefined }) {
     const root = node('div', 'wihero-bubble-root');
     root.id = 'wihero_bubble_root';
     const button = node('div', 'wihero-bubble interactable');
@@ -68,6 +68,9 @@ export function createBubble({ ctx, settings, saveSettings = () => {}, gap, onFi
     menu.hidden = true;
     root.append(menu, button);
     let open = false;
+    let page = 'Activated';
+    let busy = false;
+    let notice = '';
 
     const toggle = () => { open = !open; render(); };
     let dragged = false;
@@ -134,8 +137,71 @@ export function createBubble({ ctx, settings, saveSettings = () => {}, gap, onFi
         return true;
     }
 
+    function poolPage(gap) {
+        const list = pools();
+        if (!list.length) menu.append(node('div','wihero-bubble-empty','No pools in active books.'));
+        for (const pool of list) {
+            const box = node('section','wihero-pool');
+            box.append(node('small','',pool.book),node('div','wihero-bubble-head',pool.name));
+            box.append(node('div','wihero-pool-count',pool.remaining + ' remaining · ' + pool.ready.length + ' ready'));
+            for (const c of pool.candidates) {
+                const item = node('div','wihero-bubble-row',c.name);
+                const info = [c.kind,c.reason];
+                if (c.draw) {
+                    info.push('Drawn #' + c.draw.at);
+                    if (c.draw.pending) info.push('Next reply');
+                    if (c.draw.sentAt != null) info.push('Sent #' + c.draw.sentAt);
+                }
+                item.append(node('small','',info.join(' · ')));
+                box.append(item);
+            }
+            const last = pool.last;
+            if (last) {
+                const chosen = pool.candidates.find(c => c.id === last.id)?.name;
+                box.append(node('div','wihero-pool-log',['#' + last.at,last.trigger,chosen,last.reason].filter(Boolean).join(' · ')));
+            }
+            if (pool.reason) box.append(node('small','',pool.reason));
+            const b = node('button','menu_button wihero-pool-draw','Draw next');
+            b.type = 'button';
+            b.disabled = busy || !!gap || !!pool.reason;
+            b.addEventListener('click',async () => {
+                if (busy) return;
+                const chat = ctx().chat;
+                busy = true;
+                notice = '';
+                b.disabled = true;
+                try {
+                    const ok = await draw(pool.key);
+                    if (!ok && chat === ctx().chat) notice = 'No draw. Check the current chat and wait for generation to finish.';
+                } catch {
+                    if (chat === ctx().chat) notice = 'Could not save this draw.';
+                } finally {
+                    busy = false;
+                    render();
+                }
+            });
+            box.append(b);
+            menu.append(box);
+        }
+        if (notice) menu.append(node('div','wihero-pool-log',notice));
+    }
+
     function fillMenu(data, g) {
         menu.replaceChildren();
+        const tabs = node('div','wihero-bubble-tabs');
+        for (const title of ['Activated','Pools','Trackers']) {
+            const tab = node('button','',title);
+            tab.type = 'button';
+            tab.setAttribute('aria-pressed',String(page === title));
+            tab.addEventListener('click',() => {
+                page = title;
+                notice = '';
+                menu.scrollTop = 0;
+                render();
+            });
+            tabs.append(tab);
+        }
+        menu.append(tabs);
         if (g) {
             const box = node('div', 'wihero-bubble-gap');
             const n = g.skipped.length;
@@ -150,6 +216,16 @@ export function createBubble({ ctx, settings, saveSettings = () => {}, gap, onFi
             box.append(row);
             menu.append(box);
         }
+        if (page === 'Pools') return poolPage(g);
+        if (page === 'Trackers') {
+            const fields = trackers();
+            for (const f of fields) {
+                const row = node('div','wihero-bubble-row',f.label + ' · ' + (f.value || '—'));
+                row.append(node('small','',f.book + ' · ' + f.status));
+                menu.append(row);
+            }
+            if (!fields.length && !wroteLines(ctx().chat,slotOf).length) menu.append(node('div','wihero-bubble-empty','No tracker values.'));
+        }
         const wrote = wroteLines(ctx().chat, slotOf);
         if (wrote.length) {
             menu.append(node('div', 'wihero-bubble-head', 'Trackers the last reply wrote'));
@@ -157,6 +233,7 @@ export function createBubble({ ctx, settings, saveSettings = () => {}, gap, onFi
             for (const line of wrote) list.append(node('div', 'wihero-bubble-row wihero-bubble-wrote', line));
             menu.append(list);
         }
+        if (page === 'Trackers') return;
         const head = node('div', 'wihero-bubble-head', data.count === null ? 'World Info' : `Sent with the last reply · ${data.count}`);
         menu.append(head);
         if (data.count === null) {

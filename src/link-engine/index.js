@@ -262,6 +262,27 @@ export function createLinkEngine(options = {}) {
         return W[0];
     }
 
+    // A sideways run at the leader tip leaves almost no space to round the turn.
+    // Slide the run back along the preceding leg, keeping both corners clear.
+    function easePort(W, start, step, n, pass, ends) {
+        if (W.length < 3) return;
+        const a = W[start], b = W[start + step], c = W[start + 2 * step];
+        const along = (u, v) => (v[0] - u[0]) * n[0] + (v[1] - u[1]) * n[1];
+        const depth = along(a, b);
+        const width = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (Math.abs(depth) > width / 2 || along(b, c) <= 0) return;
+        const room = Math.min(opts.radius, depth + along(b, c) / 2, width / 2);
+        for (let d = room; d >= 4; d /= 2) {
+            const x = [a[0] + n[0] * d, a[1] + n[1] * d];
+            const slide = Math.max(0, d - depth);
+            const y = [b[0] + n[0] * slide, b[1] + n[1] * slide];
+            if (!sees(a, x, pass, ends) || !sees(x, y, pass, ends) || !sees(y, c, pass, ends)) continue;
+            W[start] = x;
+            W[start + step] = y;
+            break;
+        }
+    }
+
     /** Cuts lattice corners down to the ones that are needed: from each kept point, jump to the farthest it can see. */
     function pull(C, pass, ends) {
         const out = [C[0]];
@@ -457,6 +478,8 @@ export function createLinkEngine(options = {}) {
         W[0] = stretch([ax, ay], n, W, pass, ends);
         const rev = W.slice().reverse();
         W[W.length - 1] = stretch([bx, by], m, rev, pass, ends);
+        easePort(W, 0, 1, n, pass, ends);
+        easePort(W, W.length - 1, -1, m, pass, ends);
         const P = lanes([[ax, ay], ...W, [bx, by]], def.id, n, m, pass, ends);
         const parts = rounded(P, pass, ends);
         return out(parts, 'route', ok(parts), P);

@@ -4,7 +4,7 @@ Agreed work and investigations. Pick by topic. The order here carries no priorit
 
 ## Story logic
 
-The immediate goal is a usable [Logic V2 base](design/logic-v2.md). Use Puppet Game to check the presentation, Edith's configuration updates and Anouk's and Jiho's scenes. Defer [event pools](design/switches-v2.md#the-rotating-pool-concept) until the base works.
+The immediate goal is a usable [Logic V2 base](design/logic-v2.md). Use Puppet Game to check the presentation, Edith's configuration updates and Anouk's and Jiho's scenes. Try [Pools](mechanics/logic-v2.md#pools) with episodic scenes.
 
 - [ ] Implement [Trackers V2](design/tracker-porn.md). Resolve the outstanding timing questions with concrete chat examples.
 - [ ] Implement the [Book Manifest v1](design/manifest/README.md) reader and upgrade safeguards before enabling versioned writes.

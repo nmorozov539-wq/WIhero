@@ -1,4 +1,5 @@
-import { advanceLogic, decision, renderFields, scanLogic } from './logic.js';
+import { finishPoolRequests, poolForces } from './pools.js';
+import { advanceLogic, drawPool, decision, renderFields, scanLogic } from './logic.js';
 // One chat turn: the state a scan uses, what may fire, settling the scan, and the snapshot after the reply.
 // Pure: data in, decisions out. The ST side (src/st-hooks.js) applies them. See BUILD_SPEC 6.
 import { FIELD, GREETINGS } from './model.js';
@@ -339,6 +340,7 @@ export function settleScan(model, state, { activated, byDropped = new Set(), sti
     }
     for (const key of out.victims.keys()) drop(model.nodes.get(key).stKey);
 
+    for (const k of poolForces(model,state)) if (!activated.includes(k)) out.force.push(k);
     // 4. Ride-along: riders fire with a safe host, and only then.
     for (const k of present) {
         const node = nodeOf(k);
@@ -405,6 +407,7 @@ export function chooseMask(node, state, chat, model, safe = new Set(), values = 
  */
 export function advance(working, pending, model, chat, mesId) {
     const next = structuredClone(working);
+    finishPoolRequests(model,next,pending.fired ?? [],mesId);
     advanceLogic(next, model, chat[mesId], mesId);
     next.at = mesId;
     next.round = [...new Set(pending.fired ?? [])];
@@ -458,7 +461,15 @@ export function rereadReply(snapshot, working, model, chat, mesId) {
             if (working.closed[n.key]) next.closed[n.key] = working.closed[n.key];
             else delete next.closed[n.key];
         }
+        finishPoolRequests(model,next,snapshot.round ?? [],mesId);
         advanceLogic(next, model, chat[mesId], mesId);
+        // Manual draws happened after this reply. Restore each exact pick only
+        // if the edited reply still leaves it eligible.
+        for (const pool of model.pools ?? []) {
+            for (const pick of snapshot.logic?.[pool.key]?.picks ?? []) {
+                if (pick.at === mesId && pick.trigger === 'Manual') drawPool(next,model,pool.key,chat,mesId,pick.id);
+            }
+        }
     }
     for (const key of Object.keys(next.wrote ?? {})) {
         if (Number.isInteger(working.written?.[key])) next.written[key] = working.written[key];

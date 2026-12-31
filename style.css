@@ -237,3 +237,32 @@
         opacity: 0.3;
     }
 }
+
+.wihero-bubble-tabs {
+    display:flex;
+    border-bottom:1px solid var(--SmartThemeBorderColor);
+    margin-bottom:10px;
+}
+.wihero-bubble-tabs button {
+    flex:1;
+    background:none;
+    color:inherit;
+    font:inherit;
+    font-size:.92em;
+    border:0;
+    border-bottom:2px solid transparent;
+    padding:10px 4px;
+    cursor:pointer;
+    opacity:.76;
+}
+.wihero-bubble-tabs button[aria-pressed=true] {
+    opacity:1;
+    border-color:currentColor;
+    font-weight:600;
+}
+.wihero-pool { overflow-wrap:anywhere; margin-block:10px; }
+.wihero-pool small { opacity:.78; }
+.wihero-pool-count { font-size:.89em; margin-bottom:8px; }
+.wihero-pool-log { border-inline-start:3px solid #d5a052; padding-inline:8px; margin-block:9px; font-size:.88em; }
+.wihero-pool .wihero-pool-draw { width:100%; min-height:38px; margin:8px 0 0; }
+.wihero-pool .wihero-pool-draw:disabled { opacity:.5; cursor:default; }

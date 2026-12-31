@@ -1,3 +1,5 @@
+import { exhausted, pickOf, requestPool } from './pools.js';
+export { poolViews } from './pools.js';
 import { displayValue, fieldValue, readFields } from './fields.js';
 
 const participating = status => status === 'open' || status === 'waiting';
@@ -24,7 +26,7 @@ export function decision(node, state) {
 
 // Evaluate a complete message. Resolve availability first, then commit irreversible effects
 // together. Repeat only when a closure or occurrence supplies a new fact.
-function resolve(state, model, greeting, message, at, tick) {
+function resolve(state, model, greeting, message, at, tick, seed = message) {
     const records = state.logic;
     const nodes = model.logic;
     const met = (gate, record, statuses) => !gate || (gate.memory && record.memory[gate.memory]) ||
@@ -34,12 +36,12 @@ function resolve(state, model, greeting, message, at, tick) {
             const status = statuses.get(r.key);
             return r.field ? status === 'open' && compare(r, fieldValue(state, r.field)) : status === r.state;
         }));
-    const fixed = n => n.blocked ? 'blocked' : n.off ? 'off' : state.closed[n.key] ? 'closed' : null;
+    const fixed = n => n.blocked ? 'blocked' : n.off ? 'off' : state.closed[n.key] || exhausted(records,n) ? 'closed' : null;
     const inherited = (n, statuses) => {
         const parent = statuses.get(n.parent);
         if (parent === 'blocked' || n.blocked) return 'blocked';
         if (parent === 'off' || n.off) return 'off';
-        if (parent === 'closed' || state.closed[n.key]) return 'closed';
+        if (parent === 'closed' || state.closed[n.key] || exhausted(records,n)) return 'closed';
         return parent === 'waiting' ? 'waiting' : null;
     };
     // Resolve in the same waves as gate dependencies. Pack order and native
@@ -48,12 +50,13 @@ function resolve(state, model, greeting, message, at, tick) {
         let best = -1;
         for (let i = 0; i < node.aliases.length; i++) {
             const a = node.aliases[i];
-            if (statuses.get(a.pack) !== 'open' || !met(a.gate, records[node.key], statuses)) continue;
+            if ((a.pool ? !pickOf(records,a.pack,node) : statuses.get(a.pack) !== 'open') || !met(a.gate, records[node.key], statuses)) continue;
             if (best < 0 || a.priority > node.aliases[best].priority) best = i;
         }
         return best;
     };
     const unstable = new Set();
+    const requested = new Set();
     // The first observation after writes uses the previous effective states. An outcome
     // remains visible to every receiver even if another field just ended the scene.
     const before = message && new Map(nodes.map(n => [n.key, records[n.key].status]));
@@ -80,9 +83,9 @@ function resolve(state, model, greeting, message, at, tick) {
                 const stopped = inherited(n, statuses);
                 const ready = !stopped && met(n.when, rec, statuses);
                 const elapsed = (rec.elapsed ?? 0) + (tick && rec.elapsed !== undefined ? 1 : 0);
-                const original = stopped || (ready && elapsed >= (n.logic.delay ?? 0) ? 'open' : 'waiting');
+                const original = stopped || (n.poolKey ? (pickOf(records,n.poolKey,n) ? 'open' : 'waiting') : ready && elapsed >= (n.logic.delay ?? 0) ? 'open' : 'waiting');
                 const status = unstable.has(n.key) ? 'blocked' :
-                    original === 'waiting' && n.aliases.length && winner(n, statuses) >= 0 ? 'open' : original;
+                    original === 'waiting' && !n.poolKey && n.aliases.length && winner(n, statuses) >= 0 ? 'open' : original;
                 if (statuses.get(n.key) !== status) changes.set(n.key, status);
             }
             const consumers = new Set();
@@ -117,6 +120,7 @@ function resolve(state, model, greeting, message, at, tick) {
                 if (!ready) delete rec.elapsed;
                 else rec.elapsed = Math.min(node.logic.delay, (rec.elapsed ?? 0) + (tick && rec.elapsed !== undefined ? 1 : 0));
             }
+            if (node.poolKey) rec.eligible = ready && (rec.elapsed ?? 0) >= (node.logic.delay ?? 0);
             rec.mask = null;
             for (const m of node.masks) if (qualify(m.gate)) rec.mask = m.name;
             for (const a of node.aliases) if (a.gate) qualify(a.gate);
@@ -130,7 +134,37 @@ function resolve(state, model, greeting, message, at, tick) {
                 (!node.moment.by || node.moment.by === (message.is_user ? 'user' : 'char')) &&
                 node.matches.some(matches => matches(message.mes))) closing.push([node.key, 'moment']);
         }
-        if (!closing.length) break;
+        if (!closing.length) {
+            let changed = false;
+            for (const pool of model.pools ?? []) {
+                if (!pool.trigger || pool.blocked) continue;
+                const rec = records[pool.key];
+                const edges = pool.trigger.rows.map(row => row.every(ref => {
+                    if (!ref.moment) return met({rows:[[ref]]},rec,statuses);
+                    // A Moment is latched for normal gates. A pool listens to each
+                    // matching message, including later visits to the same hub.
+                    const src = model.nodes.get(ref.moment);
+                    return !!message && records[ref.moment].occurred !== undefined &&
+                        statuses.get(ref.moment) === 'closed' &&
+                        (!src.moment.by || src.moment.by === (message.is_user ? 'user' : 'char')) &&
+                        src.matches.some(match => match(message.mes));
+                }));
+                const index = edges.findIndex((on,i) => on &&
+                    (!rec.edges?.[i] || pool.trigger.rows[i].some(ref => ref.moment)));
+                rec.edges = edges;
+                if (index < 0 || rec.status !== 'open' || requested.has(pool.key)) continue;
+                requested.add(pool.key);
+                const trigger = pool.trigger.rows[index].map(ref => {
+                    if (ref.greeting) return ref.greeting;
+                    const src = model.nodes.get(ref.key ?? ref.moment);
+                    return src.label + (ref.field ? ' · ' + ref.field.label + ' ' + ref.op + ' ' + ref.value : ref.state ? ' · ' + ref.state : '');
+                }).join(' + ');
+                if (requestPool(state,pool,trigger,at,seed)) changed = true;
+            }
+            if (!changed) break;
+            tick = false;
+            continue;
+        }
         tick = false;
         for (const [key, by] of closing) {
             state.closed[key] = { at, by, wasHolding: false };
@@ -145,13 +179,20 @@ export function scanLogic(state, model, chat, index, greeting) {
     state.fieldEvents = [];
     state.opening = greeting ?? null;
     for (const n of model.logic) state.logic[n.key] ??= { memory: {}, values: {} };
-    resolve(state, model, greeting, null, index, false);
+    resolve(state, model, greeting, null, Math.max(0,index), false, chat[0]);
     for (let i = index + 1; i < chat.length; i++) {
         const m = chat[i];
         if (!m || m.is_system || (!m.is_user && i !== 0)) continue;
         readFields(state, model, m);
         resolve(state, model, greeting, m, i, false);
     }
+}
+
+export function drawPool(state,model,key,chat,at = chat.length - 1,replayId) {
+    const pool = model.pools?.find(n => n.key === key);
+    if (!pool || !requestPool(state,pool,'Manual',at,chat[at],replayId)) return false;
+    resolve(state, model, state.opening, null, at, false, chat[at]);
+    return true;
 }
 
 export function advanceLogic(next, model, reply, at) {

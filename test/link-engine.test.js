@@ -535,3 +535,22 @@ test('helpers for the shaping UI: the anchors, one segment\'s path, and where ea
     const f = run([def('b', at(A, 'right'), { x: 300, y: 200, n: 'top' })], [A]);
     assert.deepEqual(f.ends('b').to, { x: 300, y: 200, n: 'top' });
 });
+
+test('a wire coming around a pack sweeps into the inlet with space for its arrow', () => {
+    const stage = card('stage',420,60,168,60);
+    const zone = card('zone',144,120,720,312);
+    const after = card('after',420,564,168,60);
+    const engine = createLinkEngine({clearance:10});
+    engine.setObstacles([stage,zone,after]);
+    engine.layout([def('wire',{...at(stage,'right'),x:587,y:107},at(after,'top'))]);
+    const path = engine.path('wire');
+    assert.ok(path.clear);
+    assert.ok(!crosses(engine.polyline('wire'),zone));
+    const points = engine.polyline("wire", 0.1);
+    const x = after.x + after.w / 2;
+    const approach = Array.from({length:points.length / 2}, (_,i) => [points[i*2],points[i*2+1]])
+        .findLast(([px]) => px >= x + 32);
+    assert.ok(after.y - approach[1] >= 40, path.d);
+    assert.ok(after.y - points.at(-3) >= 12, path.d);
+    close(path.endTangent.y,1);
+});

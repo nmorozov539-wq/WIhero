@@ -5,6 +5,28 @@
 // manifest.json (test/changelog.test.js checks both). Group the lines by the place they affect.
 export const CHANGELOG = [
     {
+        version: '0.50.5',
+        date: '2026-12-31',
+        groups: [{
+            title: 'Pools',
+            items: [
+                'Choose Pool to draw a zone around entries. Use Alias to add a pack while keeping its original layout.',
+                'Connect a Moment, tracker or gate to Draw when. Each draw picks one eligible candidate at random without repeats.',
+                'Turn on Allow simultaneous episodes to draw while an earlier episode is still open.',
+            ],
+        }, {
+            title: 'Chat bubble',
+            items: [
+                'Open Pools to draw manually, see what remains and check the last request. Use Activated and Trackers to inspect the current chat.',
+            ],
+        }, {
+            title: 'Canvas',
+            items: [
+                'Links now curve smoothly into sockets while keeping the arrow visible.',
+            ],
+        }],
+    },
+    {
         version: '0.50.4',
         date: '2026-12-31',
         groups: [{

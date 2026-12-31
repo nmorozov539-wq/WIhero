@@ -24,7 +24,7 @@ export const BAR = [
 ];
 const CHIP = Object.fromEntries(BAR.map(p => [p.k, p]));
 /** Each piece's icon (#39). */
-const CHIP_ICON = { alias: 'copy', opens: 'popen', closes: 'pclose', glue: 'pglue', switch: 'pswitch', mask: 'pmask', pack: 'tag', lock: 'lock', wait: 'clock', moment: 'spark', tracker: 'ptrack' };
+const CHIP_ICON = { pool: 'pool', alias: 'copy', opens: 'popen', closes: 'pclose', glue: 'pglue', switch: 'pswitch', mask: 'pmask', pack: 'tag', lock: 'lock', wait: 'clock', moment: 'spark', tracker: 'ptrack' };
 const chipIcon = k => { const s = el('span'); s.innerHTML = ic(CHIP_ICON[k] ?? 'plus'); return s.firstChild; };
 const FIELD = { gin: 'gate', cin: 'closeGate', mgin: 'gate', mcin: 'closeGate' };
 const colorOf = k => `var(--p-${CHIP[k]?.c ?? k})`;

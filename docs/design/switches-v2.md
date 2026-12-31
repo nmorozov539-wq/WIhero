@@ -1,6 +1,6 @@
 # Switches and the rotating pool
 
-**Switches are shelved for Logic V2.** The switch redesign and its commitment settings remain proposals only. Revisit rotating pools for Puppet Game after the base engine is usable. The tavern simulation below describes existing dice behavior.
+**Switches are shelved for Logic V2.** The switch redesign and its commitment settings remain proposals only. The earlier rotating pool proposal below is historical. See [Pools](../mechanics/logic-v2.md#pools) for the implemented rules. The tavern simulation below describes existing dice behavior.
 
 See [Logic V2](logic-v2.md#three-different-questions) for the distinction between availability, delivery and commitment.
 

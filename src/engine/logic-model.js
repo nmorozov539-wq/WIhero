@@ -24,8 +24,8 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
         const c = node.logic;
         check(!node.opens.all.length && !node.closes.length, 'legacy outgoing rule targets this V2 object');
         check(isObject(c), 'logic must be an object');
-        allowed(c, ['manifest', 'moment', 'pack', 'enabled', 'by', 'parent', 'when', 'until', 'live', 'delay', 'text', 'fields', 'aliases', 'masks']);
-        for (const flag of ['pack', 'moment', 'enabled']) check(c[flag] === undefined || typeof c[flag] === 'boolean', 'invalid ' + flag);
+        allowed(c, ['manifest', 'moment', 'pack', 'pool', 'simultaneous', 'enabled', 'by', 'parent', 'when', 'until', 'live', 'delay', 'text', 'fields', 'aliases', 'masks']);
+        for (const flag of ['pack', 'moment', 'enabled', 'pool', 'simultaneous']) check(c[flag] === undefined || typeof c[flag] === 'boolean', 'invalid ' + flag);
         check([c.pack, c.moment, c.manifest].filter(Boolean).length <= 1, 'conflicting object types');
         node.functional = !!(c.pack || c.moment || c.manifest);
         node.off = node.functional ? c.enabled === false : node.disabled;
@@ -37,7 +37,10 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
             return;
         }
         check(c.text === undefined || typeof c.text === 'string', 'invalid field template');
-        check(!node.functional || !(c.text || c.fields || c.masks || c.aliases), 'functional entries cannot own lore');
+        check(!c.pool || c.pack, 'a pool needs a zone');
+        check(c.pool || c.simultaneous === undefined, 'only a pool can allow simultaneous episodes');
+        if (c.pool) node.candidates = [];
+        check(!node.functional || !(c.text || c.fields || c.masks || (c.aliases && (!c.pack || c.pool))), 'functional entries cannot own lore');
         check(!c.pack || !c.by, 'packs have no activation strategy');
         check(!c.pack || c.parent === undefined, 'packs cannot nest');
         check(c.delay === undefined || (Number.isSafeInteger(c.delay) && c.delay >= 0), 'invalid delay');
@@ -75,7 +78,13 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
             check(n.logic.pack === true, id + ' is not a pack');
             return n.key;
         };
-        if (c.parent !== undefined) node.parent = pack(c.parent);
+        if (c.parent !== undefined) {
+            const owner = pack(c.parent);
+            if (nodes.get(owner).logic.pool) {
+                check(!node.functional, 'only entries can live inside pools');
+                node.poolKey = owner;
+            } else node.parent = owner;
+        }
         const item = (ref, closing) => {
             if ('greeting' in ref) {
                 allowed(ref, ['greeting', 'char', 'name', 'fp']);
@@ -118,7 +127,9 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
             const valid = rows.flat().filter(r => r.greeting).map(r => r.valid);
             return { rows, memory: live ? null : owner + ':' + getStringHash(canonical([raw, valid])) };
         };
-        if (Array.isArray(c.live)) {
+        if (c.pool) {
+            node.trigger = gate(c.when, 'draw', true);
+        } else if (Array.isArray(c.live)) {
             node.when = gate(c.when, 'when', true);
             check(node.when && c.live.length === node.when.rows.length && c.live.every(v => typeof v === 'boolean'), 'invalid live groups');
             // All remembered alternatives share the same consequence. Only a
@@ -138,7 +149,15 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
             node.masks.push({ name: m.name, content: m.content, opens: [], closes: [], key: node.key + '|m:' + m.name, gate: gate(m.when, 'mask:' + m.name, m.live) });
         }
         for (const [i, a] of list(c.aliases, 'aliases').entries()) {
-            // Keep reading early V2 books with gated aliases. New aliases are pack-only.
+            const owner = pack(a.pack);
+            if (c.pack) {
+                check(nodes.get(owner).logic.pool && !node.poolKey, 'a pack can only belong to one pool');
+                allowed(a, ['pack']);
+                node.poolKey = owner;
+                continue;
+            }
+            const pool = !!nodes.get(owner).logic.pool;
+            if (pool) check(!node.poolKey && !node.aliases.some(x => x.pack === owner), 'duplicate pool membership');
             allowed(a, ['pack', 'priority', 'permanent', 'vectorized', 'keys', 'secondary', 'selectiveLogic', 'probability', 'when', 'live']);
             const priority = a.priority ?? 100;
             check(Number.isSafeInteger(priority), 'invalid alias priority');
@@ -148,7 +167,7 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
                 (Array.isArray(keys) && keys.every(k => typeof k === 'string' && k.trim())), 'invalid alias keywords');
             check(a.selectiveLogic === undefined || [0,1,2,3].includes(a.selectiveLogic), 'invalid secondary keyword rule');
             check(a.probability === undefined || (Number.isInteger(a.probability) && a.probability >= 0 && a.probability <= 100), 'invalid alias probability');
-            node.aliases.push({ ...a, priority, pack: pack(a.pack), gate: gate(a.when, 'alias:' + i, a.live) });
+            node.aliases.push({ ...a, priority, pool, pack: owner, gate: gate(a.when, 'alias:' + i, a.live) });
         }
         for (const text of [c.text ?? node.content, ...node.masks.map(m => m.content)]) {
             for (const [, id] of text.matchAll(/{{field:([^}]+)}}/g)) check(node.fields.has(id), 'missing field ' + id);
@@ -165,6 +184,12 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
             writers.get(node.book).slots.push(field);
         }
     });
+    const pools = logic.filter(n => n.candidates);
+    for (const n of logic) {
+        if (n.poolKey) nodes.get(n.poolKey)?.candidates?.push({node:n, alias:false});
+        for (const a of n.aliases ?? []) if (a.pool) nodes.get(a.pack)?.candidates?.push({node:n, alias:true});
+    }
+    for (const pool of pools) pool.candidates.sort((a,b) => a.node.id < b.node.id ? -1 : 1);
     for (const t of writers.values()) {
         const labels = new Map();
         const duplicates = new Set();
@@ -219,5 +244,5 @@ export function compileLogic(nodes, options, report, greetingInfo, manifestBooks
             consumers.get(key).push(node);
         }
     }
-    return { logic, writers, consumers };
+    return { logic, writers, consumers, pools };
 }

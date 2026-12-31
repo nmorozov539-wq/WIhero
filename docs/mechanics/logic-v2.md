@@ -12,6 +12,21 @@ Select entries in the drawer or Shift-click cards and tap **Pack** to wrap them.
 
 Tap a branch and choose **Shape link** to move its sockets, drag a hollow point into a bend or change the style of a segment. Socket sides are shared by all links on that socket. **Done** saves the shape in local layout settings. **Cancel** discards the edits.
 
+## Pools
+
+A **Pool** draws one random eligible candidate per signal. Each draw belongs to the current chat branch. There are no weights, refills or timers for how long a draw lasts.
+
+1. Choose **Pool**. Tap empty space, draw around entries or start with a selection.
+2. Drop entries into the zone to put them under pool control. To keep an entry available elsewhere, use **Alias** instead. The alias takes part in normal priority resolution once drawn.
+3. For a whole pack, use **Alias** on its title and tap the pool, drag the title with Alias armed or use **Add pack alias**. The original shows its controlling pool. Only the title appears inside the pool. The pack keeps its own gates, entries and layout. Its conditions make it eligible, but it opens only when drawn. A pack can belong to one pool.
+4. Connect an **Opens** link to **Draw when**, or use **Draw next** in the chat bubble under **Pools**. A condition draws when it becomes true. A Moment can request a draw on every matching message. Use a Moment outside the pool as the trigger.
+
+A drawn pack stays Open until its closing conditions apply. Include a Permanent entry in it if the scene needs immediate context. For an entry or entry alias, Hero requests inclusion on the next generation even without a keyword match. If SillyTavern leaves it out, it becomes available for another draw. After delivery, normal activation settings apply.
+
+By default, requests during an Open episode are ignored. Enable **Allow simultaneous episodes** to accumulate scenes. When all candidates have been drawn, the pool reports **Closed** without closing the episodes. You can connect this output to the next pool. **Delete pool** releases membership and removes its aliases while preserving the original entries and packs.
+
+The bubble separates **Activated**, **Pools** and **Trackers**. Pools lists the candidates, remaining count and last request. A pending draw is distinct from confirmed delivery. Rewinding restores the earlier branch state.
+
 ## Pack aliases
 
 Place the original and the pack on the canvas. Choose **Alias**, tap the original and tap the pack, or drag the original into the pack with Alias selected. The original stays in place. Select several placed originals first to create inherited aliases together. Tap a dashed ↗ card or the pack row under its original in the drawer to edit or remove it. The original and the pack both list their aliases.

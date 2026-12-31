@@ -344,6 +344,7 @@ try {
     ok('Move an alias, undo the layout only and route around the pack');
 
     await checkSharedLayout();
+    await checkPools();
     assert.deepEqual(errors,[]);
 } catch (error) {
     console.error(errors);
@@ -401,4 +402,63 @@ async function checkSharedLayout() {
     assert.deepEqual(settings.newField, {by:'both',shape:'block'});
     assert.deepEqual(settings.layout, metadata(after).layout);
     ok('new field defaults can be saved before the first tracker without changing shared layout');
+}
+
+async function checkPools() {
+    await page.goto(`${BASE}?reset`);
+    await $('.tab').first().waitFor();
+    await page.evaluate(book => {
+        const S = wihero.app.state;
+        S.mode = 'hero';
+        S.hero.book = book;
+        S.hero.active = 'canvas';
+        wihero.app.refresh();
+    }, book);
+    await $('.vp').waitFor();
+    const pool = $('.pchip[data-piece=pool]');
+    const vp = await $('.vp').boundingBox();
+    await pack.click();
+    await page.mouse.click(vp.x+155,vp.y+120);
+    await namePack('Episode');
+    await pool.click();
+    await page.mouse.click(vp.x+vp.width-300,vp.y+120);
+    await namePack('Evening events');
+    await $('.canvas-tools button').first().click();
+    const title = $('.card.pool-title');
+    const original = $('.card.pack-title:not(.pool-title)');
+    await $('.pchip[data-piece=alias]').click();
+    await original.click();
+    await title.click();
+    await $('.alias-card.pack-ref').waitFor();
+    assert.match(await original.innerText(),/Evening events/);
+    await title.click();
+    await action('source/when');
+    await action('home');
+    await title.click();
+    await $('[aria-label="Allow simultaneous episodes"]').click();
+    const logic = () => page.evaluate(book => Object.values(wihero.library.peek(book).entries)
+        .map(e=>e.extensions?.wihero?.logic).filter(l=>l?.pack),book);
+    const all = await logic();
+    assert.equal(all.find(l=>l.pool).simultaneous,true);
+    assert.deepEqual(all.find(l=>!l.pool).aliases,[{pack:'pool1'}]);
+    await action('home');
+    await $('.alias-card.pack-ref').click();
+    await action('removealias');
+    assert.equal((await logic()).find(l=>!l.pool).aliases,undefined);
+    await $('.pchip[data-piece=alias]').click();
+    const a=await original.boundingBox(), b=await $('.pool-body').boundingBox();
+    await drag(a.x+45,a.y+25,b.x+b.width/2,b.y+b.height/2);
+    await $('.alias-card.pack-ref').waitFor();
+    await $('.histbtns button').first().click();
+    assert.equal((await logic()).find(l=>!l.pool).aliases,undefined);
+    await $('.histbtns button').last().click();
+    await $('.alias-card.pack-ref').waitFor();
+    await title.click();
+    await action('deletepool');
+    await action('confirmdeletepool');
+    assert.equal((await logic()).length,1);
+    assert.equal((await logic())[0].aliases,undefined);
+    await $('.histbtns button').first().click();
+    await $('.alias-card.pack-ref').waitFor();
+    ok('Pool creation, pack alias by tap and drag, simultaneous toggle, removal, deletion and undo');
 }
